@@ -692,7 +692,7 @@ namespace GroundingGame.UI
                 return;
             }
 
-            carryLabel.text = "carrying  ·  [LMB] hand over at counter";
+            carryLabel.text = "[E] name it   ·   [LMB] counter / shelf";
             UiTween.PopIn(carryChip, 0.2f, 0.88f);
         }
 

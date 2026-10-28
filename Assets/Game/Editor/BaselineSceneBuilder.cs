@@ -135,7 +135,7 @@ namespace GroundingGame.EditorTools
                 ui.debrief,
                 ui.pause);
 
-            systems.teach.Configure(selection, systems.verdict);
+            systems.teach.Configure(selection, systems.verdict, carry);
 
             MaterialLibrary.EnsureFolder("Assets", "Scenes");
             EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), ScenePath);

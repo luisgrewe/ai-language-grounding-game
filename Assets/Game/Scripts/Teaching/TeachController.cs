@@ -18,6 +18,7 @@ namespace GroundingGame.Teaching
     {
         [SerializeField] private SelectionController selection;
         [SerializeField] private VerdictController verdict;
+        [SerializeField] private PlayerCarry carry;
 
         private KnowledgeBase knowledge;
         private CompanionBrain companion;
@@ -63,7 +64,7 @@ namespace GroundingGame.Teaching
                 return;
             }
 
-            InteractableObject hovered = selection != null ? selection.Hovered : null;
+            InteractableObject hovered = Indicated();
 
             if (hovered == null)
             {
@@ -90,6 +91,23 @@ namespace GroundingGame.Teaching
             {
                 TeachPromptRequested(hovered);
             }
+        }
+
+        /// <summary>
+        /// What the player is indicating. A held item counts: its colliders are off while carried,
+        /// so the crosshair cannot see it, and holding something up to name it is the obvious thing
+        /// to try once it is in your hands.
+        /// </summary>
+        private InteractableObject Indicated()
+        {
+            InteractableObject hovered = selection != null ? selection.Hovered : null;
+
+            if (hovered != null)
+            {
+                return hovered;
+            }
+
+            return carry != null ? carry.Carried : null;
         }
 
         /// <summary>Called by the teach panel once the player has typed a word.</summary>
@@ -168,10 +186,14 @@ namespace GroundingGame.Teaching
             }
         }
 
-        public void Configure(SelectionController selectionController, VerdictController verdictController)
+        public void Configure(
+            SelectionController selectionController,
+            VerdictController verdictController,
+            PlayerCarry playerCarry)
         {
             selection = selectionController;
             verdict = verdictController;
+            carry = playerCarry;
         }
     }
 }

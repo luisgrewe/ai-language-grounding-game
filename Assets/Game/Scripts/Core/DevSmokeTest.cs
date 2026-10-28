@@ -50,6 +50,11 @@ namespace GroundingGame.Core
 
         private IEnumerator Run()
         {
+            // The Input System disables the keyboard and mouse whenever the window loses focus,
+            // which silently swallows every synthesised event and makes this run's result depend on
+            // which window happens to be in front. Test-only: the shipped game keeps the default.
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+
             // Let the bootstrap, the navmesh bake and the first shift settle.
             yield return new WaitForSecondsRealtime(2f);
 
@@ -213,6 +218,38 @@ namespace GroundingGame.Core
                 yield break;
             }
 
+            // Holding something must not be a dead end: the crosshair cannot see the held item, so
+            // the teach gesture has to fall back to it.
+            yield return PressKey(Key.E);
+
+            TextPromptPanel heldPrompt = FindOpenPrompt();
+            if (Check("E names the item being carried", heldPrompt != null && ctx.Teach.PendingTarget == item))
+            {
+                yield return PressKey(Key.Escape);
+            }
+
+            Check("still carrying after naming it", ctx.Carry.Carried == item);
+
+            // Reaching for a second item should swap, not dump the first on the floor.
+            InteractableObject second = WorldRegistry.Find("shard_small");
+            if (Check("stock item shard_small exists", second != null))
+            {
+                Vector3 firstHome = item.Carryable.HomePosition;
+
+                yield return AimAt(ctx, second, 1.6f);
+                yield return PressMouseLeft();
+
+                Check("reaching for another item swaps to it", ctx.Carry.Carried == second);
+
+                yield return new WaitForSecondsRealtime(0.5f);
+
+                Check(
+                    "the first item goes back to its shelf rather than the floor",
+                    Vector3.Distance(item.transform.position, firstHome) < 0.3f);
+
+                item = second;
+            }
+
             Transform counter = ctx.Carry.CounterPoint;
             if (!Check("the stall told the player where the counter is", counter != null))
             {
@@ -223,6 +260,7 @@ namespace GroundingGame.Core
             yield return PressMouseLeft();
 
             Check("clicking at the counter releases the carried item", ctx.Carry.Carried == null);
+            Check("nothing is left stuck to the player's hands", item == null || !item.Carryable.IsHeld);
         }
 
         /// <summary>

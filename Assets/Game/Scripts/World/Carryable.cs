@@ -9,20 +9,34 @@ namespace GroundingGame.World
     [RequireComponent(typeof(Rigidbody))]
     public class Carryable : MonoBehaviour
     {
+        private const float ReturnSeconds = 0.28f;
+
         [SerializeField] private float followSpeed = 14f;
 
         private Rigidbody body;
         private Collider[] colliders;
         private Transform holdAnchor;
 
+        private Vector3 homePosition;
+        private Quaternion homeRotation;
+        private float returnProgress = -1f;
+        private Vector3 returnFrom;
+        private Quaternion returnFromRotation;
+
         public bool IsHeld { get { return holdAnchor != null; } }
 
         public Transform Holder { get { return holdAnchor; } }
+
+        /// <summary>Where this item started the shift, which is the shelf space it belongs on.</summary>
+        public Vector3 HomePosition { get { return homePosition; } }
 
         private void Awake()
         {
             body = GetComponent<Rigidbody>();
             colliders = GetComponentsInChildren<Collider>();
+
+            homePosition = transform.position;
+            homeRotation = transform.rotation;
         }
 
         public void PickUp(Transform anchor)
@@ -33,6 +47,7 @@ namespace GroundingGame.World
             }
 
             holdAnchor = anchor;
+            returnProgress = -1f;
 
             if (body != null)
             {
@@ -47,6 +62,7 @@ namespace GroundingGame.World
         public void Drop(Vector3 impulse)
         {
             holdAnchor = null;
+            returnProgress = -1f;
             SetCollidersEnabled(true);
 
             if (body != null)
@@ -54,6 +70,28 @@ namespace GroundingGame.World
                 body.isKinematic = false;
                 body.AddForce(impulse, ForceMode.Impulse);
             }
+        }
+
+        /// <summary>
+        /// Puts the item back where it belongs instead of letting it tumble across the floor.
+        /// The alien still drops things properly, so the mess stays its fault rather than being
+        /// something the player has to tidy up after every mis-click.
+        /// </summary>
+        public void ReturnHome()
+        {
+            holdAnchor = null;
+            SetCollidersEnabled(true);
+
+            if (body != null)
+            {
+                body.isKinematic = true;
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+
+            returnFrom = transform.position;
+            returnFromRotation = transform.rotation;
+            returnProgress = 0f;
         }
 
         /// <summary>Removes the object from play once a customer has accepted it.</summary>
@@ -81,13 +119,33 @@ namespace GroundingGame.World
 
         private void LateUpdate()
         {
-            if (holdAnchor == null)
+            if (holdAnchor != null)
+            {
+                transform.position = Vector3.Lerp(transform.position, holdAnchor.position, followSpeed * Time.deltaTime);
+                transform.rotation = Quaternion.Slerp(transform.rotation, holdAnchor.rotation, followSpeed * Time.deltaTime);
+                return;
+            }
+
+            if (returnProgress < 0f)
             {
                 return;
             }
 
-            transform.position = Vector3.Lerp(transform.position, holdAnchor.position, followSpeed * Time.deltaTime);
-            transform.rotation = Quaternion.Slerp(transform.rotation, holdAnchor.rotation, followSpeed * Time.deltaTime);
+            returnProgress += Time.deltaTime / ReturnSeconds;
+            float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(returnProgress));
+
+            transform.position = Vector3.Lerp(returnFrom, homePosition, t);
+            transform.rotation = Quaternion.Slerp(returnFromRotation, homeRotation, t);
+
+            if (returnProgress >= 1f)
+            {
+                returnProgress = -1f;
+
+                if (body != null)
+                {
+                    body.isKinematic = false;
+                }
+            }
         }
     }
 }

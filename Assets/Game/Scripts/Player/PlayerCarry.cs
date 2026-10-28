@@ -55,7 +55,7 @@ namespace GroundingGame.Player
 
             if (Carried != null)
             {
-                TryHandOverOrDrop();
+                TryHandOverOrPutBack();
             }
             else
             {
@@ -65,18 +65,8 @@ namespace GroundingGame.Player
 
         private void TryPickUp()
         {
-            if (selection == null || selection.Hovered == null || holdAnchor == null)
-            {
-                return;
-            }
-
-            InteractableObject target = selection.Hovered;
-            if (target.Carryable == null || target.Carryable.IsHeld)
-            {
-                return;
-            }
-
-            if (Vector3.Distance(transform.position, target.transform.position) > reach)
+            InteractableObject target = ReachableTarget();
+            if (target == null)
             {
                 return;
             }
@@ -86,7 +76,25 @@ namespace GroundingGame.Player
             Raise();
         }
 
-        private void TryHandOverOrDrop()
+        /// <summary>What the crosshair is on, if it is something this player could pick up.</summary>
+        private InteractableObject ReachableTarget()
+        {
+            if (selection == null || selection.Hovered == null || holdAnchor == null)
+            {
+                return null;
+            }
+
+            InteractableObject target = selection.Hovered;
+
+            if (target == Carried || target.Carryable == null || target.Carryable.IsHeld)
+            {
+                return null;
+            }
+
+            return Vector3.Distance(transform.position, target.transform.position) <= reach ? target : null;
+        }
+
+        private void TryHandOverOrPutBack()
         {
             bool atCounter = CounterPoint != null &&
                              Vector3.Distance(transform.position, CounterPoint.position) <= reach + 1.2f;
@@ -102,8 +110,18 @@ namespace GroundingGame.Player
                 }
             }
 
-            Carried.Carryable.Drop(transform.forward * 2f);
+            // Reaching for something else swaps rather than dropping what is already in hand.
+            InteractableObject next = ReachableTarget();
+
+            Carried.Carryable.ReturnHome();
             Carried = null;
+
+            if (next != null)
+            {
+                next.Carryable.PickUp(holdAnchor);
+                Carried = next;
+            }
+
             Raise();
         }
 
