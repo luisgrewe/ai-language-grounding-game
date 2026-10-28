@@ -1,0 +1,339 @@
+using GroundingGame.World;
+using UnityEngine;
+
+namespace GroundingGame.Companion
+{
+    /// <summary>Trails the player around the market, which is the default when nothing is asked of it.</summary>
+    public class FollowState : ICompanionState
+    {
+        private float stationaryTime;
+
+        public string Name { get { return "Follow"; } }
+
+        public void Enter(CompanionBrain brain)
+        {
+            stationaryTime = 0f;
+
+            // Back to normal duties, so the target telegraph comes down.
+            brain.ClearTarget();
+        }
+
+        public void Tick(CompanionBrain brain)
+        {
+            if (brain.PlayerTarget == null)
+            {
+                return;
+            }
+
+            float distance = brain.DistanceToPlayer;
+
+            if (distance > brain.FollowDistance)
+            {
+                stationaryTime = 0f;
+                brain.SetDestination(brain.FollowAnchor);
+            }
+            else
+            {
+                brain.StopMoving();
+                brain.FaceTowards(brain.PlayerTarget.position);
+                stationaryTime += Time.deltaTime;
+
+                if (stationaryTime > brain.IdleDelay)
+                {
+                    brain.Fsm.Change(new IdleState());
+                }
+            }
+        }
+
+        public void Exit(CompanionBrain brain) { }
+    }
+
+    /// <summary>
+    /// Bored. This is where the personality lives: poking things, chasing anything shiny, muttering
+    /// about objects it has no word for.
+    /// </summary>
+    public class IdleState : ICompanionState
+    {
+        private Antic antic;
+        private float elapsed;
+
+        public string Name { get { return "Idle"; } }
+
+        public void Enter(CompanionBrain brain)
+        {
+            elapsed = 0f;
+            antic = brain.Mischief != null ? brain.Mischief.NextAntic(brain) : null;
+
+            if (antic != null && !string.IsNullOrEmpty(antic.line))
+            {
+                brain.Say(antic.line);
+            }
+        }
+
+        public void Tick(CompanionBrain brain)
+        {
+            elapsed += Time.deltaTime;
+
+            if (brain.PlayerTarget != null && brain.DistanceToPlayer > brain.FollowDistance + 1.5f)
+            {
+                brain.Fsm.Change(new FollowState());
+                return;
+            }
+
+            if (antic == null)
+            {
+                brain.StopMoving();
+                if (elapsed > 4f)
+                {
+                    brain.Fsm.Change(new IdleState());
+                }
+
+                return;
+            }
+
+            if (antic.hasDestination)
+            {
+                brain.SetDestination(antic.destination);
+                if (brain.HasArrivedAt(antic.destination, brain.ArriveThreshold))
+                {
+                    brain.StopMoving();
+                    if (antic.subject != null)
+                    {
+                        brain.FaceTowards(antic.subject.transform.position);
+                    }
+                }
+            }
+            else
+            {
+                brain.StopMoving();
+            }
+
+            if (elapsed > antic.duration)
+            {
+                brain.Fsm.Change(new IdleState());
+            }
+        }
+
+        public void Exit(CompanionBrain brain) { }
+    }
+
+    /// <summary>Attentive while a teach or instruct panel is open.</summary>
+    public class ListeningState : ICompanionState
+    {
+        public string Name { get { return "Listening"; } }
+
+        public void Enter(CompanionBrain brain)
+        {
+            brain.StopMoving();
+        }
+
+        public void Tick(CompanionBrain brain)
+        {
+            brain.StopMoving();
+            if (brain.PlayerTarget != null)
+            {
+                brain.FaceTowards(brain.PlayerTarget.position);
+            }
+        }
+
+        public void Exit(CompanionBrain brain) { }
+    }
+
+    /// <summary>On its way to whatever it decided the player's word meant.</summary>
+    public class FetchingState : ICompanionState
+    {
+        private readonly GuessResult guess;
+        private readonly string word;
+        private readonly float issuedAt;
+        private float elapsed;
+
+        public FetchingState(GuessResult guess, string word, float issuedAt)
+        {
+            this.guess = guess;
+            this.word = word;
+            this.issuedAt = issuedAt;
+        }
+
+        public string Name { get { return "Fetching"; } }
+
+        public void Enter(CompanionBrain brain)
+        {
+            elapsed = 0f;
+            if (guess.target != null)
+            {
+                brain.SetDestination(guess.target.ApproachPosition);
+            }
+        }
+
+        public void Tick(CompanionBrain brain)
+        {
+            elapsed += Time.deltaTime;
+
+            InteractableObject target = guess.target;
+            if (target == null || !target.gameObject.activeInHierarchy)
+            {
+                brain.Say("It was here a moment ago.");
+                brain.Fsm.Change(new FollowState());
+                return;
+            }
+
+            if (elapsed > brain.FetchTimeout)
+            {
+                brain.Say("I cannot reach it. The market is against me.");
+                brain.Fsm.Change(new FollowState());
+                return;
+            }
+
+            brain.SetDestination(target.ApproachPosition);
+
+            if (brain.HasArrivedAt(target.ApproachPosition, brain.ArriveThreshold))
+            {
+                brain.StopMoving();
+                brain.PickUp(target);
+                brain.Fsm.Change(new DeliveringState(guess, word, issuedAt));
+            }
+        }
+
+        public void Exit(CompanionBrain brain) { }
+    }
+
+    /// <summary>Carrying its choice to the counter to be judged.</summary>
+    public class DeliveringState : ICompanionState
+    {
+        private readonly GuessResult guess;
+        private readonly string word;
+        private readonly float issuedAt;
+        private float elapsed;
+        private bool announced;
+
+        public DeliveringState(GuessResult guess, string word, float issuedAt)
+        {
+            this.guess = guess;
+            this.word = word;
+            this.issuedAt = issuedAt;
+        }
+
+        public string Name { get { return "Delivering"; } }
+
+        public void Enter(CompanionBrain brain)
+        {
+            elapsed = 0f;
+            announced = false;
+
+            if (brain.DeliveryPoint != null)
+            {
+                brain.SetDestination(brain.DeliveryPoint.position);
+            }
+        }
+
+        public void Tick(CompanionBrain brain)
+        {
+            elapsed += Time.deltaTime;
+
+            if (brain.DeliveryPoint == null || brain.Carried == null)
+            {
+                brain.Fsm.Change(new FollowState());
+                return;
+            }
+
+            if (!announced && elapsed > 0.6f)
+            {
+                announced = true;
+                brain.SayFrom(BarkLibrary.Delivering);
+            }
+
+            brain.SetDestination(brain.DeliveryPoint.position);
+
+            if (elapsed > brain.FetchTimeout)
+            {
+                brain.Say("I have lost the counter.");
+                brain.Fsm.Change(new FollowState());
+                return;
+            }
+
+            if (brain.HasArrivedAt(brain.DeliveryPoint.position, brain.ArriveThreshold))
+            {
+                brain.StopMoving();
+
+                var attempt = new DeliveryAttempt
+                {
+                    word = word,
+                    item = brain.Carried,
+                    guess = guess,
+                    latencySeconds = Time.time - issuedAt
+                };
+
+                brain.RaiseDeliveryArrived(attempt);
+            }
+        }
+
+        public void Exit(CompanionBrain brain) { }
+    }
+
+    /// <summary>It got one right and would like everybody to know.</summary>
+    public class GloatingState : ICompanionState
+    {
+        private float elapsed;
+
+        public string Name { get { return "Gloating"; } }
+
+        public void Enter(CompanionBrain brain)
+        {
+            elapsed = 0f;
+            brain.StopMoving();
+            brain.SayFrom(BarkLibrary.Gloat, SpeechTone.Happy);
+        }
+
+        public void Tick(CompanionBrain brain)
+        {
+            elapsed += Time.deltaTime;
+            brain.transform.Rotate(Vector3.up, 260f * Time.deltaTime, Space.World);
+
+            if (elapsed > 1.6f)
+            {
+                brain.Fsm.Change(new FollowState());
+            }
+        }
+
+        public void Exit(CompanionBrain brain) { }
+    }
+
+    /// <summary>Corrected. Moves slowly and resents it, then comes back bolder than before.</summary>
+    public class SulkingState : ICompanionState
+    {
+        private float elapsed;
+
+        public string Name { get { return "Sulking"; } }
+
+        public void Enter(CompanionBrain brain)
+        {
+            elapsed = 0f;
+            brain.StopMoving();
+            brain.SayFrom(BarkLibrary.Sulk, SpeechTone.Sad);
+        }
+
+        public void Tick(CompanionBrain brain)
+        {
+            elapsed += Time.deltaTime;
+
+            if (brain.PlayerTarget != null)
+            {
+                brain.FaceTowards(brain.PlayerTarget.position);
+            }
+
+            float droop = Mathf.Sin(elapsed * 2f) * 3f - 8f;
+            brain.transform.rotation = Quaternion.Euler(droop, brain.transform.eulerAngles.y, 0f);
+
+            if (elapsed > 2.4f)
+            {
+                brain.transform.rotation = Quaternion.Euler(0f, brain.transform.eulerAngles.y, 0f);
+                brain.Fsm.Change(new FollowState());
+            }
+        }
+
+        public void Exit(CompanionBrain brain)
+        {
+            brain.transform.rotation = Quaternion.Euler(0f, brain.transform.eulerAngles.y, 0f);
+        }
+    }
+}

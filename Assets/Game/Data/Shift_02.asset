@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 41c5732c8d5034431adffcdf9713574c, type: 3}
+  m_Name: Shift_02
+  m_EditorClassIdentifier: Assembly-CSharp::GroundingGame.Stall.ShiftDefinition
+  shiftNumber: 2
+  title: Delicate Stock
+  briefing: Two customers at a time now, and the fragile stock is out. A word that covers too much is about to get expensive.
+  orderPool:
+  - {fileID: 11400000, guid: 1ed81815b1cff473e83050e58d2ccf09, type: 2}
+  - {fileID: 11400000, guid: f12458e8c395b430c9687830c4ff811c, type: 2}
+  - {fileID: 11400000, guid: a8d99c3828151411b9f8eee901ee46d9, type: 2}
+  - {fileID: 11400000, guid: 745197d9590cc46a88e79d988c9a555c, type: 2}
+  - {fileID: 11400000, guid: 41269fb4eea414da4a0907a02789f2a1, type: 2}
+  customerCount: 5
+  maxSimultaneousCustomers: 2
+  firstSpawnDelay: 5
+  spawnInterval: 14
+  patienceMultiplier: 1.05

@@ -1,0 +1,326 @@
+using System.Collections.Generic;
+using System.Text;
+using GroundingGame.Companion;
+using GroundingGame.Knowledge;
+using GroundingGame.Language;
+using GroundingGame.Persistence;
+using GroundingGame.Player;
+using GroundingGame.Stall;
+using GroundingGame.Teaching;
+using GroundingGame.UI;
+using GroundingGame.World;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace GroundingGame.Core
+{
+    /// <summary>
+    /// Assembles the game. Loads the profile, rebuilds the alien's memory from it, wires the stall
+    /// to the companion and the UI to both, then opens the shift.
+    /// </summary>
+    public class GameBootstrap : MonoBehaviour
+    {
+        [Header("World")]
+        [SerializeField] private PlayerController playerRig;
+        [SerializeField] private Camera viewCamera;
+        [SerializeField] private SelectionController selection;
+        [SerializeField] private PlayerCarry carry;
+        [SerializeField] private CompanionBrain companion;
+        [SerializeField] private TargetMarker targetMarker;
+        [SerializeField] private StallController stall;
+        [SerializeField] private ConsequenceDriver consequences;
+
+        [Header("Systems")]
+        [SerializeField] private SaveSystem saveSystem;
+        [SerializeField] private TeachController teach;
+        [SerializeField] private InstructionController instruct;
+        [SerializeField] private VerdictController verdict;
+
+        [Header("Interface")]
+        [SerializeField] private GameHud hud;
+        [SerializeField] private SpeechBubble speechBubble;
+        [SerializeField] private TextPromptPanel teachPrompt;
+        [SerializeField] private TextPromptPanel instructPrompt;
+        [SerializeField] private VocabularyPanel vocabularyPanel;
+        [SerializeField] private DebriefScreen debrief;
+        [SerializeField] private PauseMenu pauseMenu;
+
+        [Header("Language")]
+        [Tooltip("Route free-form instructions through a local Ollama model instead of the template parser.")]
+        [SerializeField] private bool useLocalLlm;
+        [SerializeField] private string ollamaModel = "llama3.2";
+
+        private GameContext ctx;
+
+        /// <summary>Everything wired together, available once Start has run.</summary>
+        public GameContext Context { get { return ctx; } }
+
+        /// <summary>Used by the scene builder to wire the generated hierarchy from code.</summary>
+        public void Configure(
+            PlayerController playerRigRef,
+            Camera cameraRef,
+            SelectionController selectionRef,
+            PlayerCarry carryRef,
+            CompanionBrain companionRef,
+            TargetMarker markerRef,
+            StallController stallRef,
+            ConsequenceDriver consequencesRef,
+            SaveSystem saveRef,
+            TeachController teachRef,
+            InstructionController instructRef,
+            VerdictController verdictRef,
+            GameHud hudRef,
+            SpeechBubble speechRef,
+            TextPromptPanel teachPromptRef,
+            TextPromptPanel instructPromptRef,
+            VocabularyPanel vocabularyRef,
+            DebriefScreen debriefRef,
+            PauseMenu pauseRef)
+        {
+            playerRig = playerRigRef;
+            viewCamera = cameraRef;
+            selection = selectionRef;
+            carry = carryRef;
+            companion = companionRef;
+            targetMarker = markerRef;
+            stall = stallRef;
+            consequences = consequencesRef;
+            saveSystem = saveRef;
+            teach = teachRef;
+            instruct = instructRef;
+            verdict = verdictRef;
+            hud = hudRef;
+            speechBubble = speechRef;
+            teachPrompt = teachPromptRef;
+            instructPrompt = instructPromptRef;
+            vocabularyPanel = vocabularyRef;
+            debrief = debriefRef;
+            pauseMenu = pauseRef;
+        }
+
+        private void Start()
+        {
+            PlayerProfile profile = saveSystem.LoadOrCreate();
+
+            var knowledge = new KnowledgeBase(profile.knowledgeSeed);
+            knowledge.DescriptorLookup = WorldRegistry.DescriptorFor;
+            knowledge.Import(profile.vocabulary);
+
+            var metrics = new SessionMetrics();
+
+            saveSystem.Bind(knowledge);
+
+            companion.Initialize(knowledge, metrics, profile.knowledgeSeed);
+            companion.PlayerTarget = playerRig.transform;
+            companion.DeliveryPoint = stall.CounterPoint;
+
+            stall.Initialize(knowledge, metrics, companion, consequences, profile, saveSystem);
+
+            teach.Initialize(knowledge, companion);
+            verdict.Initialize(knowledge, metrics, companion);
+            instruct.Initialize(knowledge, metrics, companion, ResolveInterpreter());
+
+            carry.DeliveryHandler = stall.TryPlayerDelivery;
+            carry.CounterPoint = stall.CounterPoint;
+
+            ctx = new GameContext
+            {
+                Knowledge = knowledge,
+                Metrics = metrics,
+                Profile = profile,
+                Save = saveSystem,
+                Companion = companion,
+                Stall = stall,
+                Consequences = consequences,
+                Teach = teach,
+                Instruct = instruct,
+                Verdict = verdict,
+                Selection = selection,
+                Carry = carry,
+                PlayerRig = playerRig,
+                Interpreter = instruct.Interpreter
+            };
+
+            WireInterface();
+            WireGameplay();
+
+            Greet(knowledge);
+
+            stall.BeginShift(profile.shiftNumber);
+        }
+
+        private IInstructionInterpreter ResolveInterpreter()
+        {
+            if (!useLocalLlm)
+            {
+                return new RuleBasedInterpreter();
+            }
+
+            var ollama = gameObject.GetComponent<OllamaInterpreter>();
+            if (ollama == null)
+            {
+                ollama = gameObject.AddComponent<OllamaInterpreter>();
+            }
+
+            ollama.Configure("http://localhost:11434/api/generate", ollamaModel);
+            return ollama;
+        }
+
+        private void WireInterface()
+        {
+            hud.Initialize(ctx, viewCamera);
+            speechBubble.Bind(companion, viewCamera);
+            vocabularyPanel.Initialize(ctx);
+            debrief.Initialize(ctx);
+            pauseMenu.Initialize(ctx);
+
+            teach.TeachPromptRequested += OpenTeachPrompt;
+            instruct.InstructPromptRequested += OpenInstructPrompt;
+
+            stall.ShiftEnded += debrief.Show;
+            debrief.ContinueRequested += OnContinueToNextShift;
+
+            pauseMenu.VocabularyRequested += vocabularyPanel.Open;
+            pauseMenu.NewGameRequested += OnNewGame;
+        }
+
+        private void WireGameplay()
+        {
+            stall.CorrectionRequested += verdict.Begin;
+
+            if (targetMarker != null)
+            {
+                companion.TargetCommitted += targetMarker.Show;
+                companion.TargetCleared += targetMarker.Hide;
+            }
+        }
+
+        private void Greet(KnowledgeBase knowledge)
+        {
+            if (knowledge.Count == 0)
+            {
+                companion.SayFrom(BarkLibrary.Greeting, SpeechTone.Happy);
+            }
+            else
+            {
+                companion.Say(
+                    string.Format("I remember {0} word{1} from last time. I am basically fluent.",
+                        knowledge.Count,
+                        knowledge.Count == 1 ? string.Empty : "s"),
+                    SpeechTone.Overreach);
+            }
+        }
+
+        // --- Prompts -------------------------------------------------------
+
+        private void OpenTeachPrompt(InteractableObject target)
+        {
+            teachPrompt.Open(
+                "teach a word",
+                "What is this called?",
+                BuildTeachSubtitle(target),
+                "type a word...",
+                UiTheme.Cyan,
+                teach.SubmitWord,
+                teach.CancelPrompt);
+        }
+
+        /// <summary>
+        /// Explains the stakes of the gesture: naming something new, or offering a second example
+        /// of a word the alien has already over-generalised.
+        /// </summary>
+        private string BuildTeachSubtitle(InteractableObject target)
+        {
+            if (target == null || ctx == null)
+            {
+                return string.Empty;
+            }
+
+            var matching = new List<VocabularyEntry>();
+            foreach (VocabularyEntry entry in ctx.Knowledge.Entries)
+            {
+                if (ConceptMatcher.Matches(entry.hypothesis, target.ObjectId, target.Descriptor))
+                {
+                    matching.Add(entry);
+                }
+            }
+
+            if (matching.Count == 0)
+            {
+                return "Your assistant has no word for this yet. Re-using a word you have already taught turns this into a second example, which narrows down what it thinks that word means.";
+            }
+
+            var builder = new StringBuilder("It already thinks this is ");
+            for (int i = 0; i < matching.Count; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append(" and ");
+                }
+
+                builder.Append('"').Append(matching[i].Word).Append('"');
+            }
+
+            builder.Append(". Teaching the same word again here confirms the pattern; a new word adds another label.");
+            return builder.ToString();
+        }
+
+        private void OpenInstructPrompt()
+        {
+            instructPrompt.Open(
+                "give an order",
+                "What should it fetch?",
+                BuildInstructSubtitle(),
+                "fetch the ...",
+                UiTheme.Amber,
+                instruct.SubmitInstruction,
+                instruct.CancelPrompt);
+        }
+
+        private string BuildInstructSubtitle()
+        {
+            if (ctx == null || ctx.Knowledge.Count == 0)
+            {
+                return "It knows no words at all. Ask it for something anyway and see what it decides you meant.";
+            }
+
+            var words = new List<string>(ctx.Knowledge.Words);
+            words.Sort();
+
+            int shown = Mathf.Min(words.Count, 8);
+            var builder = new StringBuilder("It knows: ");
+
+            for (int i = 0; i < shown; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append(", ");
+                }
+
+                builder.Append(words[i]);
+            }
+
+            if (words.Count > shown)
+            {
+                builder.Append(" and ").Append(words.Count - shown).Append(" more");
+            }
+
+            builder.Append(".  You can ask for anything, taught or not.");
+            return builder.ToString();
+        }
+
+        // --- Flow ----------------------------------------------------------
+
+        private void OnContinueToNextShift()
+        {
+            saveSystem.SaveNow();
+            stall.BeginShift(ctx.Profile.shiftNumber);
+        }
+
+        private void OnNewGame()
+        {
+            saveSystem.ResetSlot();
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+    }
+}

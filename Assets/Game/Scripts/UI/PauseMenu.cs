@@ -1,0 +1,221 @@
+using System;
+using GroundingGame.Core;
+using GroundingGame.Persistence;
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+namespace GroundingGame.UI
+{
+    /// <summary>
+    /// Pause, plus the two options that matter for running the project's evaluation protocol:
+    /// wiping a profile outright, and starting a shift with an empty-headed alien while keeping
+    /// progression, which reproduces the "memory resets each session" behaviour from the report.
+    /// </summary>
+    public class PauseMenu : MonoBehaviour
+    {
+        private GameContext ctx;
+
+        private RectTransform backdrop;
+        private CanvasGroup group;
+        private RectTransform card;
+        private TextMeshProUGUI profileLabel;
+        private TextMeshProUGUI freshLabel;
+        private Image freshChip;
+
+        private bool open;
+
+        public bool IsOpen { get { return open; } }
+
+        public event Action VocabularyRequested;
+
+        public event Action NewGameRequested;
+
+        private void Awake()
+        {
+            Build();
+            backdrop.gameObject.SetActive(false);
+        }
+
+        public void Initialize(GameContext context)
+        {
+            ctx = context;
+            RefreshLabels();
+        }
+
+        private void Build()
+        {
+            Image shade = UiFactory.Graphic(transform, "Backdrop", UiSprites.Fill(2), new Color(0.01f, 0.02f, 0.04f, 0.8f));
+            backdrop = shade.rectTransform;
+            UiFactory.Stretch(backdrop);
+            shade.raycastTarget = true;
+            group = UiFactory.Group(shade.gameObject);
+
+            card = UiFactory.Card(
+                backdrop,
+                "Card",
+                UiTheme.RadiusLarge,
+                UiTheme.Glass,
+                UiTheme.Cyan.Translucent(0.6f),
+                UiTheme.Cyan.Translucent(0.2f),
+                30f);
+
+            UiFactory.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-280f, -270f), new Vector2(280f, 270f));
+
+            UiFactory.Place(
+                UiFactory.Eyebrow(card, "Eyebrow", "stall 7", UiTheme.Cyan).rectTransform,
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(32f, -42f),
+                new Vector2(-32f, -22f));
+
+            TextMeshProUGUI title = UiFactory.Label(card, "Title", "Paused", UiTheme.SizeTitle, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
+            UiFactory.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -88f), new Vector2(-32f, -46f));
+
+            profileLabel = UiFactory.Label(card, "Profile", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.TopLeft, UiTheme.Dim);
+            UiFactory.Place(profileLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -150f), new Vector2(-32f, -92f));
+
+            Button resume = UiFactory.Button(card, "Resume", "resume shift", UiTheme.Cyan.Translucent(0.16f), UiTheme.Cyan, UiTheme.Ink, UiTheme.RadiusMedium);
+            UiFactory.Place(resume.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -214f), new Vector2(-32f, -162f));
+            resume.onClick.AddListener(Close);
+
+            Button vocab = UiFactory.Button(card, "Vocabulary", "what it believes", UiTheme.Ink.Translucent(0.07f), UiTheme.Ink.Translucent(0.3f), UiTheme.Ink, UiTheme.RadiusMedium);
+            UiFactory.Place(vocab.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -272f), new Vector2(-32f, -220f));
+            vocab.onClick.AddListener(() =>
+            {
+                Close();
+
+                if (VocabularyRequested != null)
+                {
+                    VocabularyRequested();
+                }
+            });
+
+            // Fresh-memory toggle, presented as a chip so its state is readable at a glance.
+            freshChip = UiFactory.Graphic(card, "FreshChip", UiSprites.Fill(UiTheme.RadiusMedium), UiTheme.Violet.Translucent(0.12f));
+            UiFactory.Place(freshChip.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -352f), new Vector2(-32f, -284f));
+            freshChip.raycastTarget = true;
+
+            var freshButton = freshChip.gameObject.AddComponent<Button>();
+            freshButton.targetGraphic = freshChip;
+            freshButton.onClick.AddListener(ToggleFreshMemory);
+
+            freshLabel = UiFactory.Label(freshChip.transform, "Label", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.Center, UiTheme.Violet, FontStyles.Bold, 1f);
+            UiFactory.Stretch(freshLabel.rectTransform, 12f);
+
+            Button newGame = UiFactory.Button(card, "NewGame", "wipe profile", UiTheme.Red.Translucent(0.14f), UiTheme.Red.Translucent(0.7f), UiTheme.Ink, UiTheme.RadiusMedium);
+            UiFactory.Place(newGame.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(32f, 90f), new Vector2(-32f, 142f));
+            newGame.onClick.AddListener(OnNewGame);
+
+            TextMeshProUGUI hint = UiFactory.Label(
+                card,
+                "Hint",
+                "WASD move    E teach    T instruct    TAB beliefs\nLMB pick up and hand over    ESC pause",
+                UiTheme.SizeTiny,
+                TextAlignmentOptions.Center,
+                UiTheme.Faint);
+
+            UiFactory.Place(hint.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(32f, 26f), new Vector2(-32f, 80f));
+        }
+
+        private void Update()
+        {
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard == null || !keyboard.escapeKey.wasPressedThisFrame)
+            {
+                return;
+            }
+
+            if (open)
+            {
+                Close();
+                return;
+            }
+
+            // Escape belongs to the open prompt or the pending correction first.
+            bool claimedElsewhere = InputGate.UiCaptured || (ctx != null && ctx.Verdict != null && ctx.Verdict.HasPending);
+            if (!claimedElsewhere)
+            {
+                Open();
+            }
+        }
+
+        public void Open()
+        {
+            if (open)
+            {
+                return;
+            }
+
+            open = true;
+            InputGate.Capture();
+            RefreshLabels();
+
+            backdrop.gameObject.SetActive(true);
+            UiTween.Fade(group, 0f, 1f, 0.16f);
+            UiTween.PopIn(card, 0.28f, 0.92f);
+        }
+
+        public void Close()
+        {
+            if (!open)
+            {
+                return;
+            }
+
+            open = false;
+            InputGate.Release();
+            backdrop.gameObject.SetActive(false);
+
+            if (ctx != null && ctx.Save != null)
+            {
+                ctx.Save.SaveNow();
+            }
+        }
+
+        private void ToggleFreshMemory()
+        {
+            SessionOptions.FreshMemory = !SessionOptions.FreshMemory;
+            RefreshLabels();
+            UiTween.Punch(freshChip.transform, 1.06f, 0.18f);
+        }
+
+        private void RefreshLabels()
+        {
+            if (freshLabel != null)
+            {
+                freshLabel.text = SessionOptions.FreshMemory
+                    ? "next session: alien starts with no words  [ON]"
+                    : "next session: alien keeps what it learned  [OFF]";
+
+                freshLabel.color = SessionOptions.FreshMemory ? UiTheme.Violet : UiTheme.Dim;
+                freshChip.color = (SessionOptions.FreshMemory ? UiTheme.Violet : UiTheme.Ink).Translucent(0.1f);
+            }
+
+            if (profileLabel == null || ctx == null || ctx.Profile == null)
+            {
+                return;
+            }
+
+            PlayerProfile profile = ctx.Profile;
+            profileLabel.text = string.Format(
+                "Shift {0}  ·  {1} cr banked  ·  {2} shifts worked\nYour assistant knows {3} word{4}. Saved automatically.",
+                profile.shiftNumber,
+                profile.credits,
+                profile.shiftsCompleted,
+                ctx.Knowledge != null ? ctx.Knowledge.Count : 0,
+                ctx.Knowledge != null && ctx.Knowledge.Count == 1 ? string.Empty : "s");
+        }
+
+        private void OnNewGame()
+        {
+            if (NewGameRequested != null)
+            {
+                NewGameRequested();
+            }
+
+            Close();
+        }
+    }
+}
