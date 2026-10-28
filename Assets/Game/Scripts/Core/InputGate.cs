@@ -9,8 +9,18 @@ namespace GroundingGame.Core
     public static class InputGate
     {
         private static int captureCount;
+        private static int releasedOnFrame = -1;
 
-        public static bool UiCaptured { get { return captureCount > 0; } }
+        /// <summary>
+        /// Stays true for the rest of the frame a panel closed on, because the keypress that closed
+        /// it is still "pressed this frame" for everyone polling afterwards. Without that, Enter
+        /// confirming a word also triggers Attack (it is bound to both), and Escape cancelling a
+        /// prompt also opens the pause menu, depending on script execution order.
+        /// </summary>
+        public static bool UiCaptured
+        {
+            get { return captureCount > 0 || releasedOnFrame == Time.frameCount; }
+        }
 
         public static void Capture()
         {
@@ -21,18 +31,31 @@ namespace GroundingGame.Core
         public static void Release()
         {
             captureCount = Mathf.Max(0, captureCount - 1);
+
+            if (captureCount == 0)
+            {
+                releasedOnFrame = Time.frameCount;
+            }
+
             Apply();
         }
 
         public static void ReleaseAll()
         {
+            if (captureCount > 0)
+            {
+                releasedOnFrame = Time.frameCount;
+            }
+
             captureCount = 0;
             Apply();
         }
 
         private static void Apply()
         {
-            bool captured = UiCaptured;
+            // Deliberately not UiCaptured: the cursor must follow the panels themselves, and this
+            // only runs on capture and release.
+            bool captured = captureCount > 0;
             Cursor.lockState = captured ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = captured;
         }
@@ -41,6 +64,7 @@ namespace GroundingGame.Core
         private static void ResetOnPlay()
         {
             captureCount = 0;
+            releasedOnFrame = -1;
         }
     }
 }

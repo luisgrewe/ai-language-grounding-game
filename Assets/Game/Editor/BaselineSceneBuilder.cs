@@ -649,6 +649,7 @@ namespace GroundingGame.EditorTools
             refs.bootstrap = go.AddComponent<GameBootstrap>();
             go.AddComponent<DevCapture>();
             go.AddComponent<DevDemo>();
+            go.AddComponent<DevSmokeTest>();
 
             return refs;
         }
