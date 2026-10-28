@@ -1,6 +1,10 @@
 using System.Collections;
+using System.IO;
 using System.Text;
+using GroundingGame.Knowledge;
+using GroundingGame.Persistence;
 using GroundingGame.Player;
+using GroundingGame.Stall;
 using GroundingGame.UI;
 using GroundingGame.World;
 using TMPro;
@@ -28,6 +32,7 @@ namespace GroundingGame.Core
         private readonly StringBuilder report = new StringBuilder();
         private int passed;
         private int failed;
+        private bool shootScreens;
 
         private void Awake()
         {
@@ -37,15 +42,89 @@ namespace GroundingGame.Core
         private void Start()
         {
             string[] args = System.Environment.GetCommandLineArgs();
+            string mode = null;
 
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] == "-ggsmoke")
+                if (args[i] == "-ggsmoke" || args[i] == "-ggsmokereload")
                 {
-                    StartCoroutine(Run());
-                    return;
+                    mode = args[i];
+                }
+
+                if (args[i] == "-ggshots")
+                {
+                    shootScreens = true;
                 }
             }
+
+            if (mode == "-ggsmoke")
+            {
+                StartCoroutine(Run());
+            }
+            else if (mode == "-ggsmokereload")
+            {
+                StartCoroutine(RunReloadChecks());
+            }
+        }
+
+        /// <summary>
+        /// Second launch of the same profile: the only honest way to test that progression survives
+        /// quitting, since nothing in-process proves the file is read back.
+        /// </summary>
+        private IEnumerator RunReloadChecks()
+        {
+            yield return new WaitForSecondsRealtime(2f);
+
+            GameContext ctx = bootstrap != null ? bootstrap.Context : null;
+            if (!Check("game context is wired on relaunch", ctx != null && ctx.Knowledge != null && ctx.Profile != null))
+            {
+                Finish();
+                yield break;
+            }
+
+            Check("the word taught last session is still known", ctx.Knowledge.Knows(TestWord));
+            Check("credits earned last session are still there", ctx.Profile.credits > 0);
+            Check("shift progression resumed past shift 1", ctx.Profile.shiftNumber > 1);
+            Check("last session's shift is in the history", ctx.Profile.shiftHistory.Count > 0);
+            Check("playtime accumulated across sessions", ctx.Profile.totalPlaytimeSeconds > 0f);
+
+            VocabularyEntry entry = ctx.Knowledge.Find(TestWord);
+            Check("the word's test record survived", entry != null && entry.timesTested >= 0);
+
+            // Fresh memory: an empty-headed alien while progression is kept.
+            SessionOptions.FreshMemory = true;
+            PlayerProfile reloaded = ctx.Save.LoadOrCreate();
+
+            Check("fresh memory empties the vocabulary",
+                reloaded != null && reloaded.vocabulary.Count == 0);
+            Check("fresh memory keeps progression",
+                reloaded != null && reloaded.shiftNumber > 1 && reloaded.credits > 0);
+
+            // Put the real profile back: the quit-save would otherwise write the emptied one.
+            SessionOptions.FreshMemory = false;
+            PlayerProfile restored = ctx.Save.LoadOrCreate();
+
+            Check("the saved vocabulary is intact again after a fresh-memory peek",
+                restored != null && restored.vocabulary.Count > 0);
+
+            // "New game" last, because it deliberately throws the profile away.
+            ctx.Save.ResetSlot();
+            yield return null;
+
+            PlayerProfile wiped = ctx.Save.Profile;
+
+            Check("a new game starts back at shift 1", wiped != null && wiped.shiftNumber == 1);
+            Check("a new game starts with no credits", wiped != null && wiped.credits == 0);
+            Check("a new game forgets every word", ctx.Knowledge.Count == 0);
+            Check("a new game clears the shift history",
+                wiped != null && wiped.shiftHistory.Count == 0);
+
+            string path = SaveSystem.PathForSlot(wiped != null ? wiped.slotName : "default");
+            string onDisk = File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+
+            Check("the reset is written to disk", onDisk.Contains("\"shiftNumber\": 1"));
+
+            Finish();
         }
 
         private IEnumerator Run()
@@ -69,12 +148,29 @@ namespace GroundingGame.Core
             }
 
             yield return CheckNavMesh(ctx);
+
+            yield return Teleport(ctx, new Vector3(0f, 0.1f, -6.2f), new Vector3(0f, 0.7f, -2.4f));
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return Shoot("shelves");
+
+            yield return Teleport(ctx, new Vector3(-5.4f, 0.1f, -5.6f), new Vector3(-2.2f, 0.55f, -3.2f));
+            yield return new WaitForSecondsRealtime(0.25f);
+            yield return Shoot("stock-left");
+
+            yield return Teleport(ctx, new Vector3(5.2f, 0.1f, -5.6f), new Vector3(2.6f, 0.45f, -3.1f));
+            yield return new WaitForSecondsRealtime(0.25f);
+            yield return Shoot("stock-right");
+
             yield return CheckAimAndTeach(ctx);
             yield return CheckInstruct(ctx);
             yield return CheckEscapeDoesNotOpenPause(ctx);
             yield return CheckCarryAndHandOver(ctx);
             yield return CheckLookAndWalk(ctx);
+            yield return CheckVocabularyPanel(ctx);
+            yield return CheckCorrectionFlow(ctx);
             yield return CheckPauseMenu(ctx);
+            yield return CheckAlienServesCustomer(ctx);
+            yield return CheckServingAndDebrief(ctx);
             yield return CheckPersistence(ctx);
 
             Finish();
@@ -353,12 +449,384 @@ namespace GroundingGame.Core
             Check("keyboard handed back after pausing", !InputGate.UiCaptured);
         }
 
+        /// <summary>
+        /// The whole point of the game: a customer asks for something, the player delegates to the
+        /// alien, and the alien's own understanding decides whether the order is filled or botched.
+        /// Either outcome is a pass; refusing to carry anything to the counter is not.
+        /// </summary>
+        private IEnumerator CheckAlienServesCustomer(GameContext ctx)
+        {
+            Customer customer = FindWaitingCustomer();
+
+            // Customers arrive on a schedule measured in seconds, so wait in wall-clock time with
+            // the clock sped up rather than counting frames.
+            Time.timeScale = 4f;
+            float arrivalDeadline = Time.realtimeSinceStartup + 20f;
+
+            while (customer == null && Time.realtimeSinceStartup < arrivalDeadline)
+            {
+                yield return null;
+                customer = FindWaitingCustomer();
+            }
+
+            Time.timeScale = 1f;
+
+            if (!Check("a customer turns up and places an order", customer != null && customer.Order != null))
+            {
+                yield break;
+            }
+
+            Check("the customer asks for it in words", !string.IsNullOrEmpty(customer.SpokenRequest));
+
+            yield return Shoot("customer");
+
+            InteractableObject wanted = FindStockFor(customer.Order);
+            if (!Check("the stall actually stocks what was ordered", wanted != null))
+            {
+                yield break;
+            }
+
+            string word = customer.Order.requestedWord;
+
+            // Teach the word on the right object, through the real prompt.
+            yield return AimAt(ctx, wanted, 2.2f);
+            yield return PressKey(Key.E);
+
+            TextPromptPanel teachPrompt = FindOpenPrompt();
+            if (!Check("the player can name the ordered item", teachPrompt != null))
+            {
+                yield break;
+            }
+
+            TMP_InputField teachField = teachPrompt.GetComponentInChildren<TMP_InputField>(true);
+            teachField.text = word;
+            yield return PressKey(Key.Enter);
+
+            if (!Check("the ordered word is taught", ctx.Knowledge.Knows(word)))
+            {
+                yield break;
+            }
+
+            int servedBefore = ctx.Metrics != null ? ctx.Metrics.ordersServed : 0;
+            int missedBefore = ctx.Metrics != null ? ctx.Metrics.misinterpretations : 0;
+
+            bool correctionOffered = false;
+            System.Action<string, InteractableObject> onCorrection = (w, o) => correctionOffered = true;
+            ctx.Stall.CorrectionRequested += onCorrection;
+
+            // Delegate, then stand back and let it be wrong if it wants to be.
+            yield return PressKey(Key.T);
+
+            TextPromptPanel orderPrompt = FindOpenPrompt();
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shoot("instruct-prompt");
+
+            if (!Check("the player can pass the order on", orderPrompt != null))
+            {
+                ctx.Stall.CorrectionRequested -= onCorrection;
+                yield break;
+            }
+
+            TMP_InputField orderField = orderPrompt.GetComponentInChildren<TMP_InputField>(true);
+            orderField.text = "fetch the " + word;
+            yield return PressKey(Key.Enter);
+
+            Check("the alien takes the job", ctx.Companion.IsBusy || ctx.Metrics.ordersServed > servedBefore);
+
+            Time.timeScale = 4f;
+
+            bool judged = false;
+            float deadline = Time.realtimeSinceStartup + 40f;
+
+            while (!judged && Time.realtimeSinceStartup < deadline)
+            {
+                judged = ctx.Metrics.ordersServed > servedBefore ||
+                         ctx.Metrics.misinterpretations > missedBefore;
+                yield return null;
+            }
+
+            Time.timeScale = 1f;
+            ctx.Stall.CorrectionRequested -= onCorrection;
+
+            if (!Check("the alien carries its guess to the counter and is judged", judged))
+            {
+                yield break;
+            }
+
+            bool accepted = ctx.Metrics.ordersServed > servedBefore;
+
+            if (accepted)
+            {
+                Check("a correct delivery is scored as a hit", ctx.Profile.credits > 0);
+                Check("the served customer leaves the counter",
+                    customer == null || customer.Phase != CustomerPhase.Waiting || customer.WasServed);
+            }
+            else
+            {
+                Check("a wrong delivery asks the player to correct it", correctionOffered);
+                Check("a wrong delivery leaves the order open for another try",
+                    ctx.Verdict.HasPending || FindWaitingCustomer() != null);
+            }
+
+            VocabularyEntry entry = ctx.Knowledge.Find(word);
+            Check("the attempt is recorded against the word",
+                entry != null && entry.timesTested > 0);
+
+            // The alien must not walk off still clutching the goods.
+            Check("the alien is not left holding the order",
+                !ctx.Companion.IsBusy || ctx.Companion.Carried == null);
+
+            if (ctx.Verdict.HasPending)
+            {
+                ctx.Verdict.Dismiss();
+                yield return null;
+            }
+        }
+
+        private IEnumerator CheckVocabularyPanel(GameContext ctx)
+        {
+            var panel = Object.FindAnyObjectByType<VocabularyPanel>();
+            if (!Check("vocabulary panel exists", panel != null))
+            {
+                yield break;
+            }
+
+            yield return PressKey(Key.Tab);
+
+            Check("Tab opens the vocabulary list", panel.IsOpen);
+            Check("the taught word is listed", panel.RowCount > 0);
+
+            // Let the panel finish animating, otherwise the picture only shows the tween.
+            yield return new WaitForSecondsRealtime(0.8f);
+            yield return Shoot("vocabulary");
+
+            yield return PressKey(Key.Tab);
+
+            Check("Tab closes the vocabulary list", !panel.IsOpen);
+        }
+
+        /// <summary>
+        /// The correction gesture: after a wrong guess the player points at what they actually meant
+        /// and presses the same key they teach with, which narrows the hypothesis instead of
+        /// overwriting it.
+        /// </summary>
+        private IEnumerator CheckCorrectionFlow(GameContext ctx)
+        {
+            InteractableObject wrong = WorldRegistry.Find("wrench");
+            InteractableObject intended = WorldRegistry.Find("crate_blue");
+
+            if (!Check("objects for the correction case exist", wrong != null && intended != null))
+            {
+                yield break;
+            }
+
+            VocabularyEntry before = ctx.Knowledge.Find(TestWord);
+            int correctionsBefore = before != null ? before.corrections : 0;
+
+            ctx.Verdict.Begin(TestWord, wrong);
+            yield return null;
+
+            if (!Check("a wrong guess opens a correction", ctx.Verdict.HasPending))
+            {
+                yield break;
+            }
+
+            Check("the correction names the word at fault", ctx.Verdict.PendingWord == TestWord);
+
+            yield return AimAt(ctx, intended, 2.2f);
+            yield return PressKey(Key.E);
+
+            Check("pointing and pressing E resolves the correction", !ctx.Verdict.HasPending);
+
+            VocabularyEntry after = ctx.Knowledge.Find(TestWord);
+
+            Check("the correction is recorded against the word",
+                after != null && after.corrections > correctionsBefore);
+
+            Check("the wrong object is remembered as a counterexample",
+                after != null && after.hypothesis != null &&
+                after.hypothesis.negativeExamples.Contains(wrong.ObjectId));
+
+            // A correction must not leave the teach prompt hanging open.
+            Check("no prompt is left open after correcting", FindOpenPrompt() == null);
+        }
+
+        /// <summary>
+        /// Serves real customers until the shift ends, which is the only way to reach the debrief
+        /// and the money. Time is accelerated because a shift is minutes long by design.
+        /// </summary>
+        private IEnumerator CheckServingAndDebrief(GameContext ctx)
+        {
+            var debrief = Object.FindAnyObjectByType<DebriefScreen>();
+            if (!Check("debrief screen exists", debrief != null))
+            {
+                yield break;
+            }
+
+            int shiftBefore = ctx.Profile.shiftNumber;
+            int creditsBefore = ctx.Profile.credits;
+            int servedBefore = ctx.Metrics.ordersServed;
+
+            bool shiftEnded = false;
+            ShiftRecord record = null;
+
+            System.Action<ShiftRecord> onEnded = r =>
+            {
+                shiftEnded = true;
+                record = r;
+            };
+
+            ctx.Stall.ShiftEnded += onEnded;
+            Time.timeScale = 6f;
+
+            // Serve whoever is waiting until the shift wraps.
+            float deadline = Time.realtimeSinceStartup + 90f;
+
+            while (!shiftEnded && Time.realtimeSinceStartup < deadline)
+            {
+                Customer customer = FindWaitingCustomer();
+
+                if (customer == null || customer.Order == null)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                InteractableObject wanted = FindStockFor(customer.Order);
+                if (wanted == null)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                yield return ServeByHand(ctx, wanted);
+            }
+
+            Time.timeScale = 1f;
+            ctx.Stall.ShiftEnded -= onEnded;
+
+            if (!Check("the shift ends once its customers are done", shiftEnded))
+            {
+                yield break;
+            }
+
+            Check("serving customers by hand pays credits", ctx.Profile.credits > creditsBefore);
+            Check("filled orders are counted", ctx.Metrics.ordersServed > servedBefore);
+            Check("the shift record is produced", record != null && record.shiftNumber == shiftBefore);
+
+            yield return null;
+
+            Check("the debrief appears at the end of the shift", debrief.IsOpen);
+            Check("the debrief holds the keyboard", InputGate.UiCaptured);
+
+            yield return new WaitForSecondsRealtime(1f);
+            yield return Shoot("debrief");
+
+            debrief.Continue();
+            yield return null;
+
+            Check("continuing closes the debrief", !debrief.IsOpen);
+            Check("continuing hands the keyboard back", !InputGate.UiCaptured);
+            Check("the next shift is queued", ctx.Profile.shiftNumber == shiftBefore + 1);
+            Check("the shift is recorded in history", ctx.Profile.shiftHistory.Count > 0);
+
+            // The game must not dead-end after one shift: the next one has to actually open.
+            Time.timeScale = 4f;
+            float nextDeadline = Time.realtimeSinceStartup + 20f;
+            Customer next = null;
+
+            while (next == null && Time.realtimeSinceStartup < nextDeadline)
+            {
+                yield return null;
+                next = FindWaitingCustomer();
+            }
+
+            Time.timeScale = 1f;
+
+            Check("the next shift brings new customers", next != null);
+        }
+
+        /// <summary>
+        /// Grabs a frame when the run was asked for pictures, so the screens can be eyeballed and
+        /// not just asserted about.
+        /// </summary>
+        private IEnumerator Shoot(string label)
+        {
+            var capture = Object.FindAnyObjectByType<DevCapture>();
+
+            if (capture == null || !shootScreens)
+            {
+                yield break;
+            }
+
+            capture.Capture(label);
+
+            yield return null;
+            yield return null;
+        }
+
+        private static Customer FindWaitingCustomer()
+        {
+            Customer[] customers = Object.FindObjectsByType<Customer>(FindObjectsSortMode.None);
+
+            for (int i = 0; i < customers.Length; i++)
+            {
+                if (customers[i].Phase == CustomerPhase.Waiting)
+                {
+                    return customers[i];
+                }
+            }
+
+            return null;
+        }
+
+        private static InteractableObject FindStockFor(OrderDefinition order)
+        {
+            if (order == null || order.acceptableObjectIds == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < order.acceptableObjectIds.Length; i++)
+            {
+                InteractableObject candidate = WorldRegistry.Find(order.acceptableObjectIds[i]);
+
+                if (candidate != null && candidate.gameObject.activeInHierarchy &&
+                    candidate.Carryable != null && !candidate.Carryable.IsHeld)
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        private IEnumerator ServeByHand(GameContext ctx, InteractableObject item)
+        {
+            yield return AimAt(ctx, item, 1.6f);
+            yield return PressMouseLeft();
+
+            if (ctx.Carry.Carried != item)
+            {
+                yield break;
+            }
+
+            Transform counter = ctx.Carry.CounterPoint;
+            if (counter == null)
+            {
+                yield break;
+            }
+
+            yield return Teleport(ctx, counter.position - new Vector3(0f, 0f, 2f), counter.position);
+            yield return PressMouseLeft();
+        }
+
         private IEnumerator CheckPersistence(GameContext ctx)
         {
             ctx.Save.SaveNow();
             yield return null;
 
-            string path = Persistence.SaveSystem.PathForSlot(ctx.Profile != null ? ctx.Profile.slotName : "default");
+            string path = SaveSystem.PathForSlot(ctx.Profile != null ? ctx.Profile.slotName : "default");
 
             if (!Check("a profile file was written", System.IO.File.Exists(path)))
             {

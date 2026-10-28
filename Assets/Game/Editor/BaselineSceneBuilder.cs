@@ -386,40 +386,40 @@ namespace GroundingGame.EditorTools
             {
                 new StockSpec
                 {
-                    id = "crate_blue", display = "blue crate", primitive = PrimitiveType.Cube,
-                    scale = Vector3.one * 0.52f, color = new Color(0.22f, 0.45f, 0.95f),
+                    id = "crate_blue", display = "blue crate", kind = StockKind.Crate, primitive = PrimitiveType.Cube,
+                    scale = Vector3.one * 0.56f, color = new Color(0.22f, 0.45f, 0.95f),
                     colorTag = ColorTag.Blue, shapeTag = ShapeTag.Cube, sizeTag = SizeTag.Medium,
                     categoryTag = CategoryTag.Container, salience = 0.26f,
                     canonicalWords = new[] { "crate", "box" }
                 },
                 new StockSpec
                 {
-                    id = "crate_red", display = "red crate", primitive = PrimitiveType.Cube,
-                    scale = Vector3.one * 0.52f, color = new Color(0.9f, 0.26f, 0.24f),
+                    id = "crate_red", display = "red crate", kind = StockKind.Crate, primitive = PrimitiveType.Cube,
+                    scale = Vector3.one * 0.56f, color = new Color(0.9f, 0.26f, 0.24f),
                     colorTag = ColorTag.Red, shapeTag = ShapeTag.Cube, sizeTag = SizeTag.Medium,
                     categoryTag = CategoryTag.Container, salience = 0.26f,
                     canonicalWords = new[] { "crate", "box" }
                 },
                 new StockSpec
                 {
-                    id = "berry_yellow", display = "yellow berry", primitive = PrimitiveType.Sphere,
-                    scale = Vector3.one * 0.3f, color = new Color(0.98f, 0.82f, 0.25f), smoothness = 0.6f,
+                    id = "berry_yellow", display = "yellow berry", kind = StockKind.Berry, primitive = PrimitiveType.Sphere,
+                    scale = Vector3.one * 0.42f, color = new Color(0.98f, 0.82f, 0.25f), smoothness = 0.6f,
                     colorTag = ColorTag.Yellow, shapeTag = ShapeTag.Sphere, sizeTag = SizeTag.Small,
                     categoryTag = CategoryTag.Produce, salience = 0.34f,
                     canonicalWords = new[] { "berry", "fruit" }
                 },
                 new StockSpec
                 {
-                    id = "berry_green", display = "green berry", primitive = PrimitiveType.Sphere,
-                    scale = Vector3.one * 0.3f, color = new Color(0.4f, 0.85f, 0.35f), smoothness = 0.6f,
+                    id = "berry_green", display = "green berry", kind = StockKind.Berry, primitive = PrimitiveType.Sphere,
+                    scale = Vector3.one * 0.42f, color = new Color(0.4f, 0.85f, 0.35f), smoothness = 0.6f,
                     colorTag = ColorTag.Green, shapeTag = ShapeTag.Sphere, sizeTag = SizeTag.Small,
                     categoryTag = CategoryTag.Produce, salience = 0.34f,
                     canonicalWords = new[] { "berry", "fruit" }
                 },
                 new StockSpec
                 {
-                    id = "shard_large", display = "large shard", primitive = PrimitiveType.Capsule,
-                    scale = new Vector3(0.26f, 0.42f, 0.26f), color = new Color(0.62f, 0.4f, 0.95f),
+                    id = "shard_large", display = "large shard", kind = StockKind.Shard, primitive = PrimitiveType.Capsule,
+                    scale = new Vector3(0.3f, 0.72f, 0.3f), color = new Color(0.62f, 0.4f, 0.95f),
                     smoothness = 0.85f, emission = new Color(0.45f, 0.3f, 0.95f) * 1.5f,
                     colorTag = ColorTag.Purple, shapeTag = ShapeTag.Capsule, sizeTag = SizeTag.Large,
                     categoryTag = CategoryTag.Crystal, salience = 0.62f,
@@ -427,8 +427,8 @@ namespace GroundingGame.EditorTools
                 },
                 new StockSpec
                 {
-                    id = "shard_small", display = "small shard", primitive = PrimitiveType.Capsule,
-                    scale = new Vector3(0.15f, 0.22f, 0.15f), color = new Color(0.62f, 0.4f, 0.95f),
+                    id = "shard_small", display = "small shard", kind = StockKind.Shard, primitive = PrimitiveType.Capsule,
+                    scale = new Vector3(0.2f, 0.42f, 0.2f), color = new Color(0.62f, 0.4f, 0.95f),
                     smoothness = 0.85f, emission = new Color(0.45f, 0.3f, 0.95f) * 1.3f,
                     colorTag = ColorTag.Purple, shapeTag = ShapeTag.Capsule, sizeTag = SizeTag.Small,
                     categoryTag = CategoryTag.Crystal, salience = 0.55f,
@@ -436,8 +436,8 @@ namespace GroundingGame.EditorTools
                 },
                 new StockSpec
                 {
-                    id = "power_cell", display = "power cell", primitive = PrimitiveType.Cylinder,
-                    scale = new Vector3(0.22f, 0.26f, 0.22f), color = new Color(0.95f, 0.78f, 0.2f),
+                    id = "power_cell", display = "power cell", kind = StockKind.PowerCell, primitive = PrimitiveType.Cylinder,
+                    scale = new Vector3(0.26f, 0.44f, 0.26f), color = new Color(0.95f, 0.78f, 0.2f),
                     metallic = 0.6f, smoothness = 0.8f, emission = new Color(1f, 0.8f, 0.25f) * 3.2f,
                     colorTag = ColorTag.Yellow, shapeTag = ShapeTag.Cylinder, sizeTag = SizeTag.Small,
                     categoryTag = CategoryTag.Machinery, salience = 0.92f,
@@ -446,8 +446,8 @@ namespace GroundingGame.EditorTools
                 },
                 new StockSpec
                 {
-                    id = "flask", display = "glass flask", primitive = PrimitiveType.Cylinder,
-                    scale = new Vector3(0.24f, 0.34f, 0.24f), color = new Color(0.85f, 0.93f, 0.98f),
+                    id = "flask", display = "glass flask", kind = StockKind.Flask, primitive = PrimitiveType.Cylinder,
+                    scale = new Vector3(0.34f, 0.56f, 0.34f), color = new Color(0.85f, 0.93f, 0.98f),
                     smoothness = 0.92f,
                     colorTag = ColorTag.White, shapeTag = ShapeTag.Cylinder, sizeTag = SizeTag.Medium,
                     categoryTag = CategoryTag.Decor, salience = 0.46f,
@@ -456,16 +456,16 @@ namespace GroundingGame.EditorTools
                 },
                 new StockSpec
                 {
-                    id = "plant", display = "potted plant", primitive = PrimitiveType.Cylinder,
-                    scale = new Vector3(0.28f, 0.3f, 0.28f), color = new Color(0.36f, 0.72f, 0.38f),
+                    id = "plant", display = "potted plant", kind = StockKind.Plant, primitive = PrimitiveType.Cylinder,
+                    scale = new Vector3(0.34f, 0.58f, 0.34f), color = new Color(0.36f, 0.72f, 0.38f),
                     colorTag = ColorTag.Green, shapeTag = ShapeTag.Cylinder, sizeTag = SizeTag.Medium,
                     categoryTag = CategoryTag.Decor, salience = 0.3f,
                     canonicalWords = new[] { "plant" }
                 },
                 new StockSpec
                 {
-                    id = "lamp", display = "glow lamp", primitive = PrimitiveType.Sphere,
-                    scale = Vector3.one * 0.32f, color = new Color(0.95f, 0.95f, 0.9f),
+                    id = "lamp", display = "glow lamp", kind = StockKind.Lamp, primitive = PrimitiveType.Sphere,
+                    scale = Vector3.one * 0.42f, color = new Color(0.95f, 0.95f, 0.9f),
                     smoothness = 0.7f, emission = new Color(1f, 0.95f, 0.8f) * 2.2f,
                     colorTag = ColorTag.White, shapeTag = ShapeTag.Sphere, sizeTag = SizeTag.Small,
                     categoryTag = CategoryTag.Decor, salience = 0.74f,
@@ -473,8 +473,8 @@ namespace GroundingGame.EditorTools
                 },
                 new StockSpec
                 {
-                    id = "critter", display = "market critter", primitive = PrimitiveType.Capsule,
-                    scale = new Vector3(0.24f, 0.2f, 0.24f), color = new Color(0.95f, 0.45f, 0.72f),
+                    id = "critter", display = "market critter", kind = StockKind.Critter, primitive = PrimitiveType.Capsule,
+                    scale = new Vector3(0.36f, 0.3f, 0.48f), color = new Color(0.95f, 0.45f, 0.72f),
                     colorTag = ColorTag.Purple, shapeTag = ShapeTag.Capsule, sizeTag = SizeTag.Small,
                     categoryTag = CategoryTag.Livestock, salience = 0.52f,
                     canonicalWords = new[] { "critter", "animal" },
@@ -482,8 +482,8 @@ namespace GroundingGame.EditorTools
                 },
                 new StockSpec
                 {
-                    id = "wrench", display = "wrench", primitive = PrimitiveType.Cube,
-                    scale = new Vector3(0.12f, 0.1f, 0.46f), color = new Color(0.6f, 0.55f, 0.72f),
+                    id = "wrench", display = "wrench", kind = StockKind.Wrench, primitive = PrimitiveType.Cube,
+                    scale = new Vector3(0.24f, 0.16f, 0.52f), color = new Color(0.6f, 0.55f, 0.72f),
                     metallic = 0.75f, smoothness = 0.7f,
                     colorTag = ColorTag.Purple, shapeTag = ShapeTag.Cube, sizeTag = SizeTag.Small,
                     categoryTag = CategoryTag.Tool, salience = 0.3f,

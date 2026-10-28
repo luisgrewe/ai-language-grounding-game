@@ -28,6 +28,9 @@ namespace GroundingGame.UI
         private Camera viewCamera;
         private CompanionBrain bound;
 
+        /// <summary>Null for an overlay canvas, which is what screen-point maths expects there.</summary>
+        private Camera uiCamera;
+
         private float hideAt;
         private float revealed;
         private int totalCharacters;
@@ -36,6 +39,11 @@ namespace GroundingGame.UI
         {
             Build();
             card.gameObject.SetActive(false);
+
+            Canvas canvas = GetComponentInParent<Canvas>();
+            uiCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+                ? canvas.worldCamera
+                : null;
         }
 
         private void Build()
@@ -193,14 +201,34 @@ namespace GroundingGame.UI
 
             group.alpha = 1f;
 
-            // Keep the bubble on screen even when the alien wanders to the edge of view.
+            // Keep the bubble on screen even when the alien wanders to the edge of view. The clamp
+            // has to happen in canvas units, not pixels: the two differ by the scaler's factor, and
+            // mixing them lets a wide bubble hang off the edge on a small window.
+            var parent = card.parent as RectTransform;
+            if (parent == null)
+            {
+                return;
+            }
+
+            Vector2 local;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screenPoint, uiCamera, out local))
+            {
+                return;
+            }
+
+            Rect bounds = parent.rect;
             float halfWidth = card.rect.width * 0.5f + 16f;
-            float clampedX = Mathf.Clamp(screenPoint.x, halfWidth, Screen.width - halfWidth);
-            float clampedY = Mathf.Clamp(screenPoint.y, 120f, Screen.height - 80f);
+            float halfHeight = card.rect.height * 0.5f;
 
-            card.position = new Vector3(clampedX, clampedY, 0f);
+            float clampedX = Mathf.Clamp(local.x, bounds.xMin + halfWidth, bounds.xMax - halfWidth);
+            // The top strip belongs to the ledger and the assistant card, so the bubble stops short
+            // of it instead of covering the numbers it is talking about.
+            float clampedY = Mathf.Clamp(local.y, bounds.yMin + halfHeight + 80f, bounds.yMax - halfHeight - 230f);
 
-            float tailOffset = Mathf.Clamp(screenPoint.x - clampedX, -card.rect.width * 0.35f, card.rect.width * 0.35f);
+            card.anchoredPosition = new Vector2(clampedX, clampedY);
+
+            // The tail keeps pointing at the alien even once the bubble has been pushed inwards.
+            float tailOffset = Mathf.Clamp(local.x - clampedX, -card.rect.width * 0.35f, card.rect.width * 0.35f);
             tail.rectTransform.anchoredPosition = new Vector2(tailOffset, 0f);
         }
     }

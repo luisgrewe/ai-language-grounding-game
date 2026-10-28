@@ -34,6 +34,7 @@ namespace GroundingGame.UI
             public RectTransform root;
             public CanvasGroup group;
             public float expiresAt;
+            public float height;
         }
 
         private GameContext ctx;
@@ -352,7 +353,9 @@ namespace GroundingGame.UI
         {
             InteractableObject hovered = ctx.Selection != null ? ctx.Selection.Hovered : null;
 
-            bool show = hovered != null;
+            // While a panel owns the keyboard it also owns the centre of the screen, so the hover
+            // hint would be drawn straight through it.
+            bool show = hovered != null && !InputGate.UiCaptured;
             if (promptChip.gameObject.activeSelf != show)
             {
                 promptChip.gameObject.SetActive(show);
@@ -616,13 +619,38 @@ namespace GroundingGame.UI
 
             CanvasGroup group = UiFactory.Group(card.gameObject);
 
-            toasts.Add(new Toast { root = card, group = group, expiresAt = Time.time + 5.5f });
+            toasts.Add(new Toast { root = card, group = group, expiresAt = Time.time + 5.5f, height = height });
 
             UiTween.PopIn(card, 0.22f, 0.88f);
             UiTween.Fade(group, 0f, 1f, 0.16f);
 
-            // Keep the feed short so it never competes with the queue for attention.
-            while (toasts.Count > 4)
+            TrimFeed();
+        }
+
+        /// <summary>
+        /// Keeps the feed short so it never competes with the queue for attention, and inside its
+        /// own box: a shift briefing wraps to several lines, and a stack taller than the column
+        /// spills off the bottom of the screen.
+        /// </summary>
+        private void TrimFeed()
+        {
+            float budget = toastColumn.rect.height;
+            float used = 0f;
+            int keep = 0;
+
+            for (int i = toasts.Count - 1; i >= 0; i--)
+            {
+                used += toasts[i].height + 8f;
+
+                if (used > budget && keep > 0)
+                {
+                    break;
+                }
+
+                keep++;
+            }
+
+            while (toasts.Count > Mathf.Min(keep, 4))
             {
                 Toast oldest = toasts[0];
                 toasts.RemoveAt(0);

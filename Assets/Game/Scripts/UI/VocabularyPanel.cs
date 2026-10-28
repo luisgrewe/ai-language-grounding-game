@@ -27,6 +27,11 @@ namespace GroundingGame.UI
         private bool open;
         private bool dirty;
 
+        public bool IsOpen { get { return open; } }
+
+        /// <summary>How many word rows are currently listed.</summary>
+        public int RowCount { get { return rows.Count; } }
+
         private void Awake()
         {
             Build();
@@ -87,6 +92,11 @@ namespace GroundingGame.UI
             content.anchorMin = new Vector2(0f, 1f);
             content.anchorMax = new Vector2(1f, 1f);
             content.pivot = new Vector2(0.5f, 1f);
+
+            // A fresh RectTransform defaults to 100x100, which on stretched anchors makes the list
+            // 100 units wider than the viewport and pushes every row out past the mask.
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = Vector2.zero;
 
             var layout = listGo.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 10f;
@@ -214,7 +224,11 @@ namespace GroundingGame.UI
                 AddRow(entries[i]);
             }
 
-            summaryLabel.text = string.Format("{0} words  ·  {1} evaluated", entries.Count, evaluated);
+            summaryLabel.text = string.Format(
+                "{0} {1}  ·  {2} evaluated",
+                entries.Count,
+                entries.Count == 1 ? "word" : "words",
+                evaluated);
         }
 
         private void AddRow(VocabularyEntry entry)

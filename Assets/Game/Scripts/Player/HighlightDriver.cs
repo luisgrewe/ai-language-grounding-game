@@ -14,13 +14,25 @@ namespace GroundingGame.Player
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         private Renderer[] renderers;
+        private Color[] restEmission;
         private MaterialPropertyBlock block;
         private bool highlighted;
 
         private void Awake()
         {
-            renderers = GetComponentsInChildren<Renderer>();
+            renderers = GetComponentsInChildren<Renderer>(true);
+            restEmission = new Color[renderers.Length];
             block = new MaterialPropertyBlock();
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                restEmission[i] = Color.black;
+                Material material = renderers[i] != null ? renderers[i].sharedMaterial : null;
+                if (material != null && material.HasProperty(EmissionColorId))
+                {
+                    restEmission[i] = material.GetColor(EmissionColorId);
+                }
+            }
         }
 
         public void SetHighlighted(bool value)
@@ -60,7 +72,8 @@ namespace GroundingGame.Player
                 }
 
                 renderer.GetPropertyBlock(block);
-                block.SetColor(EmissionColorId, emission);
+                Color rest = restEmission != null && i < restEmission.Length ? restEmission[i] : Color.black;
+                block.SetColor(EmissionColorId, rest + emission);
                 renderer.SetPropertyBlock(block);
             }
         }

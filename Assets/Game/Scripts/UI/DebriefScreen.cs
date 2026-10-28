@@ -29,6 +29,14 @@ namespace GroundingGame.UI
 
         public event Action ContinueRequested;
 
+        public bool IsOpen { get { return backdrop != null && backdrop.gameObject.activeSelf; } }
+
+        /// <summary>Same path as clicking "start next shift".</summary>
+        public void Continue()
+        {
+            OnContinue();
+        }
+
         private void Awake()
         {
             Build();
