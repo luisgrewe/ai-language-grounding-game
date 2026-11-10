@@ -2,6 +2,7 @@ using GroundingGame.Core;
 using GroundingGame.Knowledge;
 using GroundingGame.Stall;
 using GroundingGame.Teaching;
+using GroundingGame.World;
 using TMPro;
 using UnityEngine;
 
@@ -243,10 +244,14 @@ namespace GroundingGame.UI
             detail = ctx.Instruct != null && ctx.Instruct.QuickSendEnabled
                 ? (awaitingRetry
                     ? "Press T. No typing: the customer's word is the whole experiment."
-                    : "Press T to let your assistant act on the word they used.")
+                    : FeatureLesson(word)
+                        ? "Reference: the " + FeatureAnchorName(word) + ". Press T to test the feature."
+                        : "Press T to let your assistant act on the word they used.")
                 : (awaitingRetry
                     ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
-                    : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.");
+                    : FeatureLesson(word)
+                        ? "Reference: the " + FeatureAnchorName(word) + ". Send the feature or pick it up."
+                        : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.");
         }
 
         private bool FeatureLesson(string word)
@@ -255,6 +260,19 @@ namespace GroundingGame.UI
                 && ctx.Stall.CurrentShift != null
                 && ctx.Stall.CurrentShift.shiftNumber == 2
                 && (word == "red" || word == "blue" || word == "small" || word == "large");
+        }
+
+        private string FeatureAnchorName(string word)
+        {
+            Customer waiting = ctx.Stall.FindWaiting();
+            if (waiting == null || waiting.Order == null || waiting.Order.requestedWord != word)
+            {
+                return "example on the shelf";
+            }
+
+            string[] ids = waiting.Order.acceptableObjectIds;
+            InteractableObject anchor = ids != null && ids.Length > 0 ? WorldRegistry.Find(ids[0]) : null;
+            return anchor != null ? anchor.DisplayName : "example on the shelf";
         }
 
         public static string TicketLine(GameContext ctx, Customer customer)
