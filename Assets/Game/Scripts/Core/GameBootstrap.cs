@@ -254,6 +254,16 @@ namespace GroundingGame.Core
                 return lead;
             }
 
+            if (IsFeatureOrder(required))
+            {
+                string anchor = FeatureAnchorName(required);
+                if (!string.IsNullOrEmpty(anchor))
+                {
+                    return lead + "This is a feature lesson. Use the " + anchor +
+                        " on the shelf as your example. Point at it to teach what \"" + required + "\" means.";
+                }
+            }
+
             var matching = new List<VocabularyEntry>();
             foreach (VocabularyEntry entry in ctx.Knowledge.Entries)
             {
@@ -282,6 +292,32 @@ namespace GroundingGame.Core
 
             builder.Append(". Teaching the same word again here confirms the pattern; a new word adds another label.");
             return builder.ToString();
+        }
+
+        private bool IsFeatureOrder(string word)
+        {
+            return stall != null
+                && stall.CurrentShift != null
+                && stall.CurrentShift.shiftNumber == 2
+                && (word == "red" || word == "blue" || word == "small" || word == "large");
+        }
+
+        private string FeatureAnchorName(string word)
+        {
+            Customer waiting = stall != null ? stall.FindWaiting() : null;
+            if (waiting == null || waiting.Order == null || waiting.Order.requestedWord != word)
+            {
+                return null;
+            }
+
+            string[] ids = waiting.Order.acceptableObjectIds;
+            if (ids == null || ids.Length == 0)
+            {
+                return null;
+            }
+
+            InteractableObject anchor = WorldRegistry.Find(ids[0]);
+            return anchor != null ? anchor.DisplayName : null;
         }
 
         private void OpenInstructPrompt()

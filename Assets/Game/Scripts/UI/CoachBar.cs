@@ -230,7 +230,9 @@ namespace GroundingGame.UI
             {
                 key = "E";
                 action = "Teach \"" + word + "\"";
-                detail = "Point at the " + word + " and press E. Type " + word + ". That is the word they are using.";
+                detail = FeatureLesson(word)
+                    ? "The teach prompt names the shelf example. Use that example, then press E. You are teaching what the feature means."
+                    : "Point at the " + word + " and press E. Type " + word + ". That is the word they are using.";
                 return;
             }
 
@@ -245,6 +247,14 @@ namespace GroundingGame.UI
                 : (awaitingRetry
                     ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
                     : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.");
+        }
+
+        private bool FeatureLesson(string word)
+        {
+            return ctx.Stall != null
+                && ctx.Stall.CurrentShift != null
+                && ctx.Stall.CurrentShift.shiftNumber == 2
+                && (word == "red" || word == "blue" || word == "small" || word == "large");
         }
 
         public static string TicketLine(GameContext ctx, Customer customer)
