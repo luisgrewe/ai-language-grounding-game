@@ -700,9 +700,9 @@ namespace GroundingGame.EditorTools
 
             var shiftOne = Shift(
                 "Shift_01", 1, "First Words",
-                "Easy words. One customer. Point at the object that matches their word and press E, then press T to send your assistant.",
+                "Two easy words, then one with a lookalike. Send the assistant with T. If it grabs the wrong thing, point at the right one and press E. The next customer asks again.",
                 easy,
-                3, 1, 4f, 16f, 2.1f);
+                4, 1, 4f, 16f, 2.1f);
 
             var shiftTwo = Shift(
                 "Shift_02", 2, "Lookalikes",

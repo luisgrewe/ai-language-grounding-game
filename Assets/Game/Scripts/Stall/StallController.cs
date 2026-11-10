@@ -41,6 +41,12 @@ namespace GroundingGame.Stall
         private int wordsTaughtAtShiftStart;
         private int creditsAtShiftStart;
         private string lastRequestedWord;
+        private readonly List<string> usedEasyWords = new List<string>();
+        private OrderDefinition trapOrder;
+        private bool trapCorrected;
+        private bool trapMissArmed;
+        private string proofWord;
+        private readonly List<string> easyQueue = new List<string>();
 
         public ShiftDefinition CurrentShift { get { return currentShift; } }
 
@@ -85,11 +91,13 @@ namespace GroundingGame.Stall
             if (companion != null)
             {
                 companion.DeliveryArrived += OnCompanionDelivery;
+                companion.RetargetFetch = RetargetTrap;
             }
 
             if (knowledge != null)
             {
                 knowledge.WordTaught += OnWordTaught;
+                knowledge.WordCorrected += OnWordCorrected;
             }
         }
 
@@ -98,11 +106,13 @@ namespace GroundingGame.Stall
             if (companion != null)
             {
                 companion.DeliveryArrived -= OnCompanionDelivery;
+                companion.RetargetFetch = null;
             }
 
             if (knowledge != null)
             {
                 knowledge.WordTaught -= OnWordTaught;
+                knowledge.WordCorrected -= OnWordCorrected;
             }
         }
 
@@ -113,11 +123,31 @@ namespace GroundingGame.Stall
                 metrics.wordsTaught++;
             }
 
-            // Level 1 is the easy one: a new word means the exact object the player pointed at.
+            // The first two words stay exact. The tricky word picks a rule that actually collides
+            // with something else on the shelf, and which rule that is changes from shift to shift.
             if (currentShift != null && currentShift.shiftNumber <= 1 && entry != null)
             {
-                knowledge.StageBelief(entry.Word, GeneralizationAxis.Exact, true);
+                bool trapWord = trapOrder != null && entry.Word == trapOrder.requestedWord;
+                GeneralizationAxis axis = trapWord ? AxisWithADecoy(entry) : GeneralizationAxis.Exact;
+                if (trapWord && axis == GeneralizationAxis.Exact)
+                {
+                    trapMissArmed = false;
+                }
+
+                knowledge.StageBelief(entry.Word, axis, !trapWord);
             }
+        }
+
+        private void OnWordCorrected(VocabularyEntry entry)
+        {
+            if (entry == null || trapOrder == null || entry.Word != trapOrder.requestedWord)
+            {
+                return;
+            }
+
+            knowledge.StageBelief(entry.Word, GeneralizationAxis.Exact, true);
+            trapCorrected = true;
+            proofWord = entry.Word;
         }
 
         // --- Shift lifecycle ----------------------------------------------
@@ -140,6 +170,12 @@ namespace GroundingGame.Stall
             creditsAtShiftStart = profile != null ? profile.credits : 0;
             shuffleBag.Clear();
             lastRequestedWord = null;
+            usedEasyWords.Clear();
+            easyQueue.Clear();
+            trapOrder = null;
+            trapCorrected = false;
+            trapMissArmed = false;
+            proofWord = null;
 
             if (ShiftStarted != null)
             {
@@ -211,6 +247,11 @@ namespace GroundingGame.Stall
 
         private OrderDefinition PickOrder()
         {
+            if (currentShift != null && currentShift.shiftNumber <= 1)
+            {
+                return PickOpeningOrder();
+            }
+
             if (currentShift.orderPool == null || currentShift.orderPool.Count == 0)
             {
                 return null;
@@ -241,6 +282,211 @@ namespace GroundingGame.Stall
             }
 
             return order;
+        }
+
+        /// <summary>
+        /// Two plain words, then one lookalike twice. The repeat is there so a correction can be
+        /// heard on the very next customer.
+        /// </summary>
+        private OrderDefinition PickOpeningOrder()
+        {
+            if (spawnedCount >= 2)
+            {
+                if (trapOrder == null)
+                {
+                    trapOrder = FindOrder(PickTrapWord());
+                    trapMissArmed = UnityEngine.Random.value < 0.7f;
+                }
+
+                return trapOrder != null ? trapOrder : NextEasyOrder();
+            }
+
+            return NextEasyOrder();
+        }
+
+        private OrderDefinition NextEasyOrder()
+        {
+            OrderDefinition order = FindOrder(UnusedEasyWord());
+            if (order != null)
+            {
+                usedEasyWords.Add(order.requestedWord);
+            }
+
+            return order;
+        }
+
+        private string UnusedEasyWord()
+        {
+            if (easyQueue.Count == 0 && usedEasyWords.Count == 0)
+            {
+                string[] easy = { "lamp", "plant", "wrench" };
+                for (int i = 0; i < easy.Length; i++)
+                {
+                    easyQueue.Add(easy[i]);
+                }
+
+                for (int i = easyQueue.Count - 1; i > 0; i--)
+                {
+                    int swap = UnityEngine.Random.Range(0, i + 1);
+                    string held = easyQueue[i];
+                    easyQueue[i] = easyQueue[swap];
+                    easyQueue[swap] = held;
+                }
+            }
+
+            while (easyQueue.Count > 0)
+            {
+                string word = easyQueue[0];
+                easyQueue.RemoveAt(0);
+                if (FindOrder(word) != null)
+                {
+                    return word;
+                }
+            }
+
+            return "lamp";
+        }
+
+        private string PickTrapWord()
+        {
+            string[] traps = { "crate", "berry", "shard" };
+            int start = UnityEngine.Random.Range(0, traps.Length);
+            for (int i = 0; i < traps.Length; i++)
+            {
+                string word = traps[(start + i) % traps.Length];
+                if (FindOrder(word) != null)
+                {
+                    return word;
+                }
+            }
+
+            return "crate";
+        }
+
+        private GeneralizationAxis AxisWithADecoy(VocabularyEntry entry)
+        {
+            GeneralizationAxis[] axes =
+            {
+                GeneralizationAxis.Shape,
+                GeneralizationAxis.Color,
+                GeneralizationAxis.Size,
+                GeneralizationAxis.Category
+            };
+
+            var viable = new List<GeneralizationAxis>();
+            for (int i = 0; i < axes.Length; i++)
+            {
+                if (CountDecoys(entry, axes[i]) > 0)
+                {
+                    viable.Add(axes[i]);
+                }
+            }
+
+            if (viable.Count == 0)
+            {
+                return GeneralizationAxis.Exact;
+            }
+
+            return viable[UnityEngine.Random.Range(0, viable.Count)];
+        }
+
+        private int CountDecoys(VocabularyEntry entry, GeneralizationAxis axis)
+        {
+            if (entry == null || entry.hypothesis == null)
+            {
+                return 0;
+            }
+
+            GeneralizationAxis previous = entry.hypothesis.axis;
+            entry.hypothesis.axis = axis;
+            int count = 0;
+            List<InteractableObject> available = WorldRegistry.Fetchable();
+            for (int i = 0; i < available.Count; i++)
+            {
+                InteractableObject candidate = available[i];
+                if (candidate == null || trapOrder == null || trapOrder.IsSatisfiedBy(candidate.ObjectId))
+                {
+                    continue;
+                }
+
+                if (ConceptMatcher.Matches(entry.hypothesis, candidate.ObjectId, candidate.Descriptor))
+                {
+                    count++;
+                }
+            }
+
+            entry.hypothesis.axis = previous;
+            return count;
+        }
+
+        private OrderDefinition FindOrder(string word)
+        {
+            for (int s = 0; s < shifts.Count; s++)
+            {
+                ShiftDefinition shift = shifts[s];
+                if (shift == null || shift.orderPool == null)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < shift.orderPool.Count; i++)
+                {
+                    OrderDefinition order = shift.orderPool[i];
+                    if (order != null && order.requestedWord == word)
+                    {
+                        return order;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private InteractableObject RetargetTrap(string word, InteractableObject chosen)
+        {
+            if (trapCorrected || !trapMissArmed || trapOrder == null || knowledge == null || chosen == null)
+            {
+                return chosen;
+            }
+
+            if (ConceptMatcher.Normalize(word) != ConceptMatcher.Normalize(trapOrder.requestedWord))
+            {
+                return chosen;
+            }
+
+            VocabularyEntry entry = knowledge.Find(word);
+            if (entry == null)
+            {
+                return chosen;
+            }
+
+            List<InteractableObject> available = WorldRegistry.Fetchable();
+            var decoys = new List<InteractableObject>();
+            for (int i = 0; i < available.Count; i++)
+            {
+                InteractableObject candidate = available[i];
+                if (candidate == null || candidate == chosen)
+                {
+                    continue;
+                }
+
+                if (trapOrder.IsSatisfiedBy(candidate.ObjectId))
+                {
+                    continue;
+                }
+
+                if (ConceptMatcher.Matches(entry.hypothesis, candidate.ObjectId, candidate.Descriptor))
+                {
+                    decoys.Add(candidate);
+                }
+            }
+
+            if (decoys.Count == 0)
+            {
+                return chosen;
+            }
+
+            return decoys[UnityEngine.Random.Range(0, decoys.Count)];
         }
 
         private void RefillShuffle()
@@ -284,6 +530,14 @@ namespace GroundingGame.Stall
             }
 
             return longest;
+        }
+
+        public const float HandoffDistance = 14f;
+
+        /// <summary>True when the player is close enough to hand an item to whoever is waiting.</summary>
+        public bool WithinHandoff(Vector3 position)
+        {
+            return counterPoint == null || Vector3.Distance(position, counterPoint.position) <= HandoffDistance;
         }
 
         public bool WaitingWants(InteractableObject item)
@@ -465,14 +719,17 @@ namespace GroundingGame.Stall
             {
                 companion.ClearCarried();
                 companion.Gloat();
-                if (currentShift != null && currentShift.shiftNumber <= 1)
+                bool proved = !string.IsNullOrEmpty(proofWord) && proofWord == word;
+                if (proved)
                 {
+                    proofWord = null;
                     companion.Say(BarkLibrary.Pick(BarkLibrary.FirstSuccess), SpeechTone.Happy);
                 }
+
+                MarketJuice.Celebrate(customer.transform.position, reward, proved);
             }
 
             RaiseNotice(string.Format("Order filled. +{0} credits.", reward));
-            MarketJuice.Celebrate(customer.transform.position, reward);
 
             if (CustomerResolved != null)
             {

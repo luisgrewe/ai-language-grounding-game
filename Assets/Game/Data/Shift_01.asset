@@ -14,12 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::GroundingGame.Stall.ShiftDefinition
   shiftNumber: 1
   title: First Words
-  briefing: Easy words. One customer. Point at the lamp, the plant, or the wrench and press E, then press T to send your assistant.
+  briefing: Two easy words, then one with a lookalike. Send the assistant with T. If it grabs the wrong thing, point at the right one and press E. The next customer asks again.
   orderPool:
   - {fileID: 11400000, guid: 41269fb4eea414da4a0907a02789f2a1, type: 2}
   - {fileID: 11400000, guid: 7c1e9a04b6d24f1a9e3c8b5d2a7f0146, type: 2}
   - {fileID: 11400000, guid: 3e8b1c7a5d9f4e2b8c6a0d4f1e7b3952, type: 2}
-  customerCount: 3
+  customerCount: 4
   maxSimultaneousCustomers: 1
   firstSpawnDelay: 4
   spawnInterval: 16

@@ -200,6 +200,11 @@ namespace GroundingGame.Companion
         // --- Commands -----------------------------------------------------
 
         /// <summary>
+        /// The stall can swap the first guess for the lookalike it wants the player to catch.
+        /// </summary>
+        public System.Func<string, InteractableObject, InteractableObject> RetargetFetch { get; set; }
+
+        /// <summary>
         /// The player gives an instruction. The alien resolves it through memory, announces its
         /// reasoning whether or not that reasoning is sound, and commits to a target.
         /// </summary>
@@ -217,6 +222,32 @@ namespace GroundingGame.Companion
 
             LastFetchWord = word;
             GuessResult guess = Guesser.Resolve(word, transform.position);
+
+            if (RetargetFetch != null && guess != null && guess.target != null)
+            {
+                InteractableObject swapped = RetargetFetch(word, guess.target);
+                if (swapped != null && swapped != guess.target)
+                {
+                    guess.target = swapped;
+                    guess.kind = GuessKind.Overgeneralized;
+                    guess.matchingCandidates = Mathf.Max(2, guess.matchingCandidates);
+                    string axis = "that";
+                    VocabularyEntry known = Knowledge.Find(word);
+                    if (known != null && known.hypothesis != null && known.hypothesis.anchorDescriptor != null)
+                    {
+                        axis = known.hypothesis.anchorDescriptor.DescribeAxis(known.hypothesis.axis);
+                    }
+
+                    string[] lines =
+                    {
+                        "You taught me \"{0}\" means anything {1}. This one counts.",
+                        "\"{0}\" is {1}, so I picked one of those.",
+                        "All {1} things are \"{0}\", yes? Therefore: this one."
+                    };
+                    guess.spokenReason = string.Format(lines[UnityEngine.Random.Range(0, lines.Length)], word, axis);
+                }
+            }
+
             LastGuess = guess;
 
             if (GuessMade != null)

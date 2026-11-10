@@ -44,9 +44,15 @@ namespace GroundingGame.World
             Punch(1.4f);
         }
 
-        public static void Celebrate(Vector3 at, int reward)
+        public static void Celebrate(Vector3 at, int reward, bool forStreak)
         {
             Ensure();
+            if (!forStreak)
+            {
+                host.Play(saleClip, 0.22f);
+                return;
+            }
+
             Streak++;
 
             string shout;
@@ -68,7 +74,7 @@ namespace GroundingGame.World
             }
             else
             {
-                shout = "SOLD";
+                shout = "IT STUCK";
                 color = new Color(0.5f, 1f, 0.65f);
             }
 

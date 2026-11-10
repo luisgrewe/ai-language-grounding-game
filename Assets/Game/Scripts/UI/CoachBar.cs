@@ -206,11 +206,14 @@ namespace GroundingGame.UI
             Customer waiting = ctx.Stall != null ? ctx.Stall.FindWaiting() : null;
             string word = waiting != null && waiting.Order != null ? waiting.Order.requestedWord : null;
 
-            if (ctx.Carry != null && ctx.Carry.Carried != null && ctx.Stall != null && ctx.Stall.WaitingWants(ctx.Carry.Carried) && AtCounter())
+            if (ctx.Carry != null && ctx.Carry.Carried != null && ctx.Stall != null && ctx.Stall.WaitingWants(ctx.Carry.Carried))
             {
                 key = "Left click";
-                action = "Hand it over";
-                detail = "You are holding what this customer wants. Left click gives it to them.";
+                action = string.IsNullOrEmpty(word) ? "Give it" : "Give the " + word;
+                bool close = ctx.PlayerRig != null && ctx.Stall.WithinHandoff(ctx.PlayerRig.transform.position);
+                detail = close
+                    ? "You have what they want. Left click hands it over."
+                    : "You have it. Walk to the stall and left click.";
                 return;
             }
 
@@ -235,17 +238,7 @@ namespace GroundingGame.UI
             action = "fetch the " + word;
             detail = awaitingRetry
                 ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
-                : "Press T and type fetch the " + word + ". Left click can carry it yourself, slowly.";
-        }
-
-        private bool AtCounter()
-        {
-            if (ctx.Stall == null || ctx.Stall.CounterPoint == null || ctx.PlayerRig == null)
-            {
-                return false;
-            }
-
-            return Vector3.Distance(ctx.PlayerRig.transform.position, ctx.Stall.CounterPoint.position) <= 4.4f;
+                : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.";
         }
 
         public static string TicketLine(GameContext ctx, Customer customer)
@@ -269,6 +262,11 @@ namespace GroundingGame.UI
             if (ctx.Knowledge == null || !ctx.Knowledge.Knows(word))
             {
                 return "Teach \"" + word + "\"  ·  E";
+            }
+
+            if (ctx.Carry != null && ctx.Carry.Carried != null && customer.Order.IsSatisfiedBy(ctx.Carry.Carried.ObjectId))
+            {
+                return "Give it  ·  Left click";
             }
 
             return "Send it  ·  T";

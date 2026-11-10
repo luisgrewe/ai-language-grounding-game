@@ -31,14 +31,15 @@ namespace GroundingGame.World
             DressStall(root);
             LightTheShelves(root);
             HangPlazaLanterns(root);
+            HangNightSky(root);
         }
 
         private static void PaintSky()
         {
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.06f, 0.045f, 0.12f);
-            RenderSettings.fogDensity = 0.0075f;
+            RenderSettings.fogColor = new Color(0.09f, 0.05f, 0.16f);
+            RenderSettings.fogDensity = 0.0045f;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.16f, 0.12f, 0.32f);
             RenderSettings.ambientEquatorColor = new Color(0.32f, 0.16f, 0.1f);
@@ -48,11 +49,12 @@ namespace GroundingGame.World
             if (skyShader != null)
             {
                 var sky = new Material(skyShader);
-                Set(sky, "_SkyTint", new Color(0.18f, 0.14f, 0.36f));
-                Set(sky, "_GroundColor", new Color(0.04f, 0.03f, 0.07f));
-                Set(sky, "_Exposure", 0.55f);
-                Set(sky, "_AtmosphereThickness", 1.15f);
-                Set(sky, "_SunSize", 0.03f);
+                Set(sky, "_SkyTint", new Color(0.22f, 0.12f, 0.42f));
+                Set(sky, "_GroundColor", new Color(0.16f, 0.07f, 0.12f));
+                Set(sky, "_Exposure", 0.72f);
+                Set(sky, "_AtmosphereThickness", 1.45f);
+                Set(sky, "_SunSize", 0.18f);
+                Set(sky, "_SunSizeConvergence", 4f);
                 RenderSettings.skybox = sky;
             }
 
@@ -404,6 +406,27 @@ namespace GroundingGame.World
             }
 
             return go.transform;
+        }
+
+        private static void HangNightSky(Transform root)
+        {
+            Vector3 fromSun = new Vector3(0.35f, 0.75f, 0.55f);
+            Light[] lights = Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            for (int i = 0; i < lights.Length; i++)
+            {
+                Light light = lights[i];
+                if (light.type != LightType.Directional || light.color.r < light.color.b)
+                {
+                    continue;
+                }
+
+                fromSun = -(light.transform.rotation * Vector3.forward);
+                break;
+            }
+
+            var go = new GameObject("Night Sky");
+            go.transform.SetParent(root, false);
+            go.AddComponent<NightSky>().Prime(fromSun, RenderSettings.skybox);
         }
 
         private static void Set(Material material, string property, float value)

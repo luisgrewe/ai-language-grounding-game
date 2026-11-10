@@ -84,6 +84,7 @@ namespace GroundingGame.UI
         private Image flash;
         private float flashFade = 1.6f;
         private CoachBar coach;
+        private WantBoard wants;
         private RectTransform callout;
         private TextMeshProUGUI calloutLabel;
         private CanvasGroup calloutGroup;
@@ -102,6 +103,9 @@ namespace GroundingGame.UI
             BuildCallout();
             coach = gameObject.AddComponent<CoachBar>();
             coach.Build(transform);
+            WantBoard wants = gameObject.AddComponent<WantBoard>();
+            wants.Build(transform);
+            this.wants = wants;
         }
 
         public void Initialize(GameContext context, Camera camera)
@@ -131,6 +135,11 @@ namespace GroundingGame.UI
             if (coach != null)
             {
                 coach.Bind(ctx);
+            }
+
+            if (wants != null)
+            {
+                wants.Bind(ctx, camera);
             }
 
             MarketJuice.Shouted += ShowCallout;
@@ -579,11 +588,13 @@ namespace GroundingGame.UI
             ticket.request = UiFactory.Label(
                 card,
                 "Request",
-                "\u201c" + customer.SpokenRequest + "\u201d",
-                UiTheme.SizeBody,
+                customer.Order != null ? customer.Order.requestedWord : customer.SpokenRequest,
+                32,
                 TextAlignmentOptions.TopLeft,
-                UiTheme.Ink,
-                FontStyles.Bold);
+                UiTheme.Amber,
+                FontStyles.Bold,
+                1f,
+                false);
 
             UiFactory.Place(ticket.request.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -68f), new Vector2(-20f, -14f));
 
@@ -630,6 +641,14 @@ namespace GroundingGame.UI
                         ? UiTheme.Pink
                         : UiTheme.Green;
                 ticket.statusChip.color = ticket.status.color.Translucent(0.16f);
+
+                bool giving = ctx.Carry != null
+                    && ctx.Carry.Carried != null
+                    && ticket.customer.Order != null
+                    && ticket.customer.Order.IsSatisfiedBy(ctx.Carry.Carried.ObjectId);
+                ticket.request.color = giving
+                    ? Color.Lerp(UiTheme.Green, Color.white, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5f))
+                    : UiTheme.Amber;
 
                 if (fraction < 0.25f && !ticket.warned)
                 {
@@ -789,21 +808,13 @@ namespace GroundingGame.UI
                 return;
             }
 
-            bool ready = ctx.Stall != null && ctx.Stall.WaitingWants(ctx.Carry.Carried) && AtCounter();
+            bool ready = ctx.Stall != null && ctx.Stall.WaitingWants(ctx.Carry.Carried);
             carryLabel.text = ready
-                ? "Left click  ·  hand it to the customer"
-                : "E  ·  name it     Left click  ·  counter or shelf";
+                ? "Left click  ·  give it"
+                : "Left click the one they want";
         }
 
-        private bool AtCounter()
-        {
-            if (ctx.Stall == null || ctx.Stall.CounterPoint == null || ctx.PlayerRig == null)
-            {
-                return false;
-            }
-
-            return Vector3.Distance(ctx.PlayerRig.transform.position, ctx.Stall.CounterPoint.position) <= 4.4f;
-        }
+        // --- Feedback ------------------------------------------------------
 
         private void OnWordSharpened(VocabularyEntry entry)
         {
@@ -827,7 +838,7 @@ namespace GroundingGame.UI
                 return;
             }
 
-            carryLabel.text = "E  ·  name it     Left click  ·  counter or shelf";
+            carryLabel.text = "Left click the one they want";
             UiTween.PopIn(carryChip, 0.2f, 0.88f);
         }
 

@@ -1,6 +1,7 @@
 using System;
 using GroundingGame.Companion;
 using GroundingGame.Core;
+using GroundingGame.Stall;
 using GroundingGame.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -105,34 +106,37 @@ namespace GroundingGame.Player
 
         private void TryHandOverOrPutBack()
         {
-            bool atCounter = CounterPoint != null &&
-                             Vector3.Distance(transform.position, CounterPoint.position) <= reach + 1.2f;
+            bool near = CounterPoint == null ||
+                        Vector3.Distance(transform.position, CounterPoint.position) <= StallController.HandoffDistance;
 
-            if (atCounter && DeliveryHandler != null)
+            if (near && DeliveryHandler != null && DeliveryHandler(Carried))
             {
-                InteractableObject item = Carried;
-                if (DeliveryHandler(item))
-                {
-                    Carried = null;
-                    Raise();
-                    return;
-                }
+                Carried = null;
+                Raise();
+                return;
             }
 
-            // Reaching for something else swaps rather than dropping what is already in hand.
             InteractableObject next = ReachableTarget();
-
-            Carried.Carryable.ReturnHome();
-            Carried = null;
-
             if (next != null)
             {
+                Carried.Carryable.ReturnHome();
+                Carried = null;
                 TakeFromAlien(next);
                 next.Carryable.PickUp(holdAnchor);
                 Carried = next;
                 MarketJuice.Grab();
+                Raise();
+                return;
             }
 
+            // A click in the air must not throw away the thing they walked over to give.
+            if (!near)
+            {
+                return;
+            }
+
+            Carried.Carryable.ReturnHome();
+            Carried = null;
             Raise();
         }
 
