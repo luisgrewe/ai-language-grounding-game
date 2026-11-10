@@ -154,6 +154,7 @@ namespace GroundingGame.Stall
 
         public void BeginShift(int shiftNumber)
         {
+            Carryable.RestockAll();
             currentShift = ResolveShift(shiftNumber);
 
             if (currentShift == null)

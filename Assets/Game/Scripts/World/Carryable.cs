@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace GroundingGame.World
@@ -10,6 +11,7 @@ namespace GroundingGame.World
     public class Carryable : MonoBehaviour
     {
         private const float ReturnSeconds = 0.28f;
+        private static readonly List<Carryable> all = new List<Carryable>();
 
         [SerializeField] private float followSpeed = 14f;
 
@@ -37,6 +39,50 @@ namespace GroundingGame.World
 
             homePosition = transform.position;
             homeRotation = transform.rotation;
+            all.Add(this);
+        }
+
+        private void OnDestroy()
+        {
+            all.Remove(this);
+        }
+
+        /// <summary>Restores all authored stock between shifts without resetting learned words.</summary>
+        public static void RestockAll()
+        {
+            for (int i = all.Count - 1; i >= 0; i--)
+            {
+                if (all[i] == null)
+                {
+                    all.RemoveAt(i);
+                    continue;
+                }
+
+                all[i].Restock();
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetOnPlay()
+        {
+            all.Clear();
+        }
+
+        private void Restock()
+        {
+            gameObject.SetActive(true);
+            holdAnchor = null;
+            returnProgress = -1f;
+            transform.position = homePosition;
+            transform.rotation = homeRotation;
+            SetCollidersEnabled(true);
+
+            if (body != null)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = false;
+            }
         }
 
         public void PickUp(Transform anchor)
