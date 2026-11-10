@@ -49,11 +49,15 @@ namespace GroundingGame.World
             holdAnchor = anchor;
             returnProgress = -1f;
 
-            if (body != null)
+            if (body != null && !body.isKinematic)
             {
-                body.isKinematic = true;
                 body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+            }
+            else if (body != null)
+            {
+                body.isKinematic = true;
             }
 
             SetCollidersEnabled(false);
@@ -84,9 +88,13 @@ namespace GroundingGame.World
 
             if (body != null)
             {
+                if (!body.isKinematic)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                }
+
                 body.isKinematic = true;
-                body.linearVelocity = Vector3.zero;
-                body.angularVelocity = Vector3.zero;
             }
 
             returnFrom = transform.position;

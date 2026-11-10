@@ -1,4 +1,5 @@
 using System;
+using GroundingGame.Companion;
 using GroundingGame.Core;
 using GroundingGame.World;
 using UnityEngine;
@@ -18,6 +19,7 @@ namespace GroundingGame.Player
         [SerializeField] private float reach = 3.2f;
 
         private InputAction grabAction;
+        private CompanionBrain companion;
 
         public InteractableObject Carried { get; private set; }
 
@@ -71,8 +73,10 @@ namespace GroundingGame.Player
                 return;
             }
 
+            TakeFromAlien(target);
             target.Carryable.PickUp(holdAnchor);
             Carried = target;
+            MarketJuice.Grab();
             Raise();
         }
 
@@ -86,7 +90,12 @@ namespace GroundingGame.Player
 
             InteractableObject target = selection.Hovered;
 
-            if (target == Carried || target.Carryable == null || target.Carryable.IsHeld)
+            if (target.Carryable == null)
+            {
+                return null;
+            }
+
+            if (target.Carryable.IsHeld && target.Carryable.Holder == holdAnchor)
             {
                 return null;
             }
@@ -118,11 +127,26 @@ namespace GroundingGame.Player
 
             if (next != null)
             {
+                TakeFromAlien(next);
                 next.Carryable.PickUp(holdAnchor);
                 Carried = next;
+                MarketJuice.Grab();
             }
 
             Raise();
+        }
+
+        private void TakeFromAlien(InteractableObject item)
+        {
+            if (companion == null)
+            {
+                companion = FindAnyObjectByType<CompanionBrain>();
+            }
+
+            if (companion != null)
+            {
+                companion.ReleaseIfCarrying(item);
+            }
         }
 
         /// <summary>Called when a customer accepts the held item so it leaves play cleanly.</summary>

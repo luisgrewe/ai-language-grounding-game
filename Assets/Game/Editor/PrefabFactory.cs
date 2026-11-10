@@ -108,6 +108,7 @@ namespace GroundingGame.EditorTools
             var visual = new GameObject("Visual").transform;
             visual.SetParent(go.transform, false);
             DressStock(spec, visual);
+            visual.localScale = Vector3.one * ReadScale(spec.kind);
 
             var anchor = new GameObject("PointAnchor");
             anchor.transform.SetParent(go.transform, false);
@@ -128,7 +129,7 @@ namespace GroundingGame.EditorTools
 
         private static void FitCollider(GameObject go, StockSpec spec)
         {
-            Vector3 size = spec.scale;
+            Vector3 size = spec.scale * ReadScale(spec.kind);
 
             switch (spec.kind)
             {
@@ -152,6 +153,24 @@ namespace GroundingGame.EditorTools
                     var box = go.AddComponent<BoxCollider>();
                     box.size = size;
                     break;
+            }
+        }
+
+        private static float ReadScale(StockKind kind)
+        {
+            switch (kind)
+            {
+                case StockKind.Berry:
+                    return 1.15f;
+                case StockKind.Shard:
+                    return 1.25f;
+                case StockKind.Lamp:
+                case StockKind.Plant:
+                case StockKind.Wrench:
+                case StockKind.Crate:
+                    return 1.7f;
+                default:
+                    return 1.45f;
             }
         }
 
@@ -311,9 +330,9 @@ namespace GroundingGame.EditorTools
             Part(PrimitiveType.Cylinder, "Rim", visual, new Vector3(0f, -0.04f, 0f), new Vector3(0.3f, 0.03f, 0.3f), rim, Vector3.zero);
             Part(PrimitiveType.Sphere, "Soil", visual, new Vector3(0f, -0.02f, 0f), Vector3.one * 0.22f, soil, Vector3.zero);
             Part(PrimitiveType.Cylinder, "Stem", visual, new Vector3(0f, 0.12f, 0f), new Vector3(0.035f, 0.14f, 0.035f), stem, Vector3.zero);
-            Part(PrimitiveType.Sphere, "LeafA", visual, new Vector3(0.1f, 0.22f, 0.02f), new Vector3(0.22f, 0.06f, 0.14f), body, new Vector3(0f, 20f, 25f));
-            Part(PrimitiveType.Sphere, "LeafB", visual, new Vector3(-0.1f, 0.26f, -0.04f), new Vector3(0.2f, 0.05f, 0.13f), body, new Vector3(10f, -30f, -20f));
-            Part(PrimitiveType.Sphere, "LeafC", visual, new Vector3(0.02f, 0.34f, 0.08f), new Vector3(0.16f, 0.05f, 0.12f), body, new Vector3(-15f, 10f, 8f));
+            Part(PrimitiveType.Sphere, "LeafA", visual, new Vector3(0.12f, 0.28f, 0.02f), new Vector3(0.28f, 0.08f, 0.16f), body, new Vector3(0f, 20f, 30f));
+            Part(PrimitiveType.Sphere, "LeafB", visual, new Vector3(-0.12f, 0.34f, -0.02f), new Vector3(0.26f, 0.07f, 0.15f), body, new Vector3(10f, -30f, -24f));
+            Part(PrimitiveType.Sphere, "LeafC", visual, new Vector3(0.02f, 0.46f, 0.04f), new Vector3(0.2f, 0.07f, 0.14f), body, new Vector3(-12f, 10f, 6f));
         }
 
         private static void DressLamp(Transform visual, StockSpec spec, Material body)
@@ -321,10 +340,11 @@ namespace GroundingGame.EditorTools
             Material stand = Shade("Stock_LampStand", new Color(0.14f, 0.14f, 0.16f), 0.55f, 0.5f);
             Material glow = Shade("Stock_LampGlow", spec.color, 0f, 0.85f, spec.emission);
 
-            Part(PrimitiveType.Cylinder, "Base", visual, new Vector3(0f, -0.16f, 0f), new Vector3(0.2f, 0.035f, 0.2f), stand, Vector3.zero);
-            Part(PrimitiveType.Cylinder, "Stem", visual, new Vector3(0f, -0.06f, 0f), new Vector3(0.04f, 0.1f, 0.04f), stand, Vector3.zero);
-            Part(PrimitiveType.Sphere, "Globe", visual, new Vector3(0f, 0.1f, 0f), Vector3.one * 0.28f, glow, Vector3.zero);
-            Part(PrimitiveType.Sphere, "Highlight", visual, new Vector3(-0.06f, 0.16f, 0.08f), Vector3.one * 0.08f, body, Vector3.zero);
+            Part(PrimitiveType.Cylinder, "Base", visual, new Vector3(0f, -0.2f, 0f), new Vector3(0.28f, 0.04f, 0.28f), stand, Vector3.zero);
+            Part(PrimitiveType.Cylinder, "Stem", visual, new Vector3(0f, -0.04f, 0f), new Vector3(0.045f, 0.16f, 0.045f), stand, Vector3.zero);
+            Part(PrimitiveType.Cylinder, "Shade", visual, new Vector3(0f, 0.16f, 0f), new Vector3(0.46f, 0.07f, 0.46f), stand, Vector3.zero);
+            Part(PrimitiveType.Sphere, "Bulb", visual, new Vector3(0f, 0.1f, 0f), Vector3.one * 0.18f, glow, Vector3.zero);
+            Part(PrimitiveType.Sphere, "Highlight", visual, new Vector3(-0.04f, 0.14f, 0.06f), Vector3.one * 0.05f, body, Vector3.zero);
         }
 
         private static void DressCritter(Transform visual, StockSpec spec, Material body)

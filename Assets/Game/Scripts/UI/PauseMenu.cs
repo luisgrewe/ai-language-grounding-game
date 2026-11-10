@@ -111,7 +111,7 @@ namespace GroundingGame.UI
             TextMeshProUGUI hint = UiFactory.Label(
                 card,
                 "Hint",
-                "WASD move    E teach    T instruct    TAB beliefs\nLMB pick up and hand over    ESC pause",
+                "WASD move    E teach    T send the assistant    TAB beliefs\nLeft click pick up and hand over    Escape pause",
                 UiTheme.SizeTiny,
                 TextAlignmentOptions.Center,
                 UiTheme.Faint);

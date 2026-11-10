@@ -47,7 +47,7 @@ namespace GroundingGame.Core
 
         [Header("Language")]
         [Tooltip("Route free-form instructions through a local Ollama model instead of the template parser.")]
-        [SerializeField] private bool useLocalLlm;
+        [SerializeField] private bool useLocalLlm = true;
         [SerializeField] private string ollamaModel = "llama3.2";
 
         private GameContext ctx;
@@ -100,6 +100,9 @@ namespace GroundingGame.Core
 
         private void Start()
         {
+            ShelfReadability.Apply();
+            MarketAtmosphere.Apply();
+
             PlayerProfile profile = saveSystem.LoadOrCreate();
 
             var knowledge = new KnowledgeBase(profile.knowledgeSeed);
@@ -178,6 +181,7 @@ namespace GroundingGame.Core
             instruct.InstructPromptRequested += OpenInstructPrompt;
 
             stall.ShiftEnded += debrief.Show;
+            stall.ShiftStarted += OnShiftStarted;
             debrief.ContinueRequested += OnContinueToNextShift;
 
             pauseMenu.VocabularyRequested += vocabularyPanel.Open;
@@ -200,26 +204,35 @@ namespace GroundingGame.Core
             if (knowledge.Count == 0)
             {
                 companion.SayFrom(BarkLibrary.Greeting, SpeechTone.Happy);
+                return;
             }
-            else
+
+            string remembered = null;
+            foreach (string word in knowledge.Words)
             {
-                companion.Say(
-                    string.Format("I remember {0} word{1} from last time. I am basically fluent.",
-                        knowledge.Count,
-                        knowledge.Count == 1 ? string.Empty : "s"),
-                    SpeechTone.Overreach);
+                remembered = word;
+                break;
             }
+
+            companion.Say(
+                string.Format(
+                    "I still remember \"{0}\". {1} word{2} from last time. I am basically fluent.",
+                    remembered,
+                    knowledge.Count,
+                    knowledge.Count == 1 ? string.Empty : "s"),
+                SpeechTone.Overreach);
         }
 
         // --- Prompts -------------------------------------------------------
 
         private void OpenTeachPrompt(InteractableObject target)
         {
+            string required = WaitingWord();
             teachPrompt.Open(
                 "teach a word",
                 "What is this called?",
-                BuildTeachSubtitle(target),
-                "type a word...",
+                BuildTeachSubtitle(target, required),
+                string.IsNullOrEmpty(required) ? "type a word..." : required,
                 UiTheme.Cyan,
                 teach.SubmitWord,
                 teach.CancelPrompt);
@@ -229,11 +242,15 @@ namespace GroundingGame.Core
         /// Explains the stakes of the gesture: naming something new, or offering a second example
         /// of a word the alien has already over-generalised.
         /// </summary>
-        private string BuildTeachSubtitle(InteractableObject target)
+        private string BuildTeachSubtitle(InteractableObject target, string required)
         {
+            string lead = string.IsNullOrEmpty(required)
+                ? string.Empty
+                : "Type " + required + ". That is the word the customer is using. ";
+
             if (target == null || ctx == null)
             {
-                return string.Empty;
+                return lead;
             }
 
             var matching = new List<VocabularyEntry>();
@@ -247,10 +264,11 @@ namespace GroundingGame.Core
 
             if (matching.Count == 0)
             {
-                return "Your assistant has no word for this yet. Re-using a word you have already taught turns this into a second example, which narrows down what it thinks that word means.";
+                return lead + "Point at the object, type the customer's word, and your assistant will fetch that object.";
             }
 
-            var builder = new StringBuilder("It already thinks this is ");
+            var builder = new StringBuilder(lead);
+            builder.Append("It already thinks this is ");
             for (int i = 0; i < matching.Count; i++)
             {
                 if (i > 0)
@@ -267,18 +285,26 @@ namespace GroundingGame.Core
 
         private void OpenInstructPrompt()
         {
+            string word = WaitingWord();
+            instruct.HintWord = word;
+            string placeholder = string.IsNullOrEmpty(word) ? "fetch the ..." : "fetch the " + word;
             instructPrompt.Open(
                 "give an order",
                 "What should it fetch?",
-                BuildInstructSubtitle(),
-                "fetch the ...",
+                BuildInstructSubtitle(word),
+                placeholder,
                 UiTheme.Amber,
                 instruct.SubmitInstruction,
                 instruct.CancelPrompt);
         }
 
-        private string BuildInstructSubtitle()
+        private string BuildInstructSubtitle(string word)
         {
+            if (!string.IsNullOrEmpty(word))
+            {
+                return "The customer asked for \"" + word + "\". Type: fetch the " + word;
+            }
+
             if (ctx == null || ctx.Knowledge.Count == 0)
             {
                 return "It knows no words at all. Ask it for something anyway and see what it decides you meant.";
@@ -307,6 +333,57 @@ namespace GroundingGame.Core
 
             builder.Append(".  You can ask for anything, taught or not.");
             return builder.ToString();
+        }
+
+        private string WaitingWord()
+        {
+            if (stall == null || ctx == null || ctx.Knowledge == null)
+            {
+                return null;
+            }
+
+            Customer waiting = stall.FindWaiting();
+            if (waiting == null || waiting.Order == null)
+            {
+                return null;
+            }
+
+            return ctx.Knowledge.Knows(waiting.Order.requestedWord) ? null : waiting.Order.requestedWord;
+        }
+
+        private bool hearingHooked;
+
+        private void OnShiftStarted(ShiftDefinition shift)
+        {
+            if (shift == null || shift.shiftNumber < 3 || !useLocalLlm)
+            {
+                instruct.SetInterpreter(new RuleBasedInterpreter());
+                return;
+            }
+
+            var ollama = gameObject.GetComponent<OllamaInterpreter>();
+            if (ollama == null)
+            {
+                ollama = gameObject.AddComponent<OllamaInterpreter>();
+            }
+
+            ollama.Configure("http://localhost:11434/api/generate", ollamaModel);
+            ollama.SetKnowledge(ctx.Knowledge);
+            if (!hearingHooked)
+            {
+                ollama.FellBack += OnSimpleHearing;
+                hearingHooked = true;
+            }
+
+            instruct.SetInterpreter(ollama);
+        }
+
+        private void OnSimpleHearing()
+        {
+            if (hud != null && hud.Coach != null)
+            {
+                hud.Coach.NoteSimpleHearing();
+            }
         }
 
         // --- Flow ----------------------------------------------------------

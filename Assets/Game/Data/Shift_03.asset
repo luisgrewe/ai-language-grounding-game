@@ -13,17 +13,20 @@ MonoBehaviour:
   m_Name: Shift_03
   m_EditorClassIdentifier: Assembly-CSharp::GroundingGame.Stall.ShiftDefinition
   shiftNumber: 3
-  title: Rush Hour
-  briefing: Three deep and everything is on the shelves, including the power cells. Everything you taught it gets tested at once.
+  title: Careful Hands
+  briefing: Two customers at a time. The flask breaks, the critter runs, and the cell sparks.
   orderPool:
   - {fileID: 11400000, guid: 1ed81815b1cff473e83050e58d2ccf09, type: 2}
   - {fileID: 11400000, guid: f12458e8c395b430c9687830c4ff811c, type: 2}
   - {fileID: 11400000, guid: a8d99c3828151411b9f8eee901ee46d9, type: 2}
-  - {fileID: 11400000, guid: 745197d9590cc46a88e79d988c9a555c, type: 2}
   - {fileID: 11400000, guid: 41269fb4eea414da4a0907a02789f2a1, type: 2}
+  - {fileID: 11400000, guid: 7c1e9a04b6d24f1a9e3c8b5d2a7f0146, type: 2}
+  - {fileID: 11400000, guid: 3e8b1c7a5d9f4e2b8c6a0d4f1e7b3952, type: 2}
+  - {fileID: 11400000, guid: 745197d9590cc46a88e79d988c9a555c, type: 2}
   - {fileID: 11400000, guid: c2628e31532b24d4a891f8b30280c74d, type: 2}
-  customerCount: 6
-  maxSimultaneousCustomers: 3
+  - {fileID: 11400000, guid: 9f4a2e6c1b8d4a0f7c3e5d9b2a6f1840, type: 2}
+  customerCount: 5
+  maxSimultaneousCustomers: 2
   firstSpawnDelay: 4
-  spawnInterval: 11
-  patienceMultiplier: 0.9
+  spawnInterval: 12
+  patienceMultiplier: 1

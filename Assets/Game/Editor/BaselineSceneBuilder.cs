@@ -679,28 +679,50 @@ namespace GroundingGame.EditorTools
                 new[] { "I need a cell.", "One power cell.", "Got any cells in stock?" });
 
             OrderDefinition lamp = Order(
-                "Order_Lamp", "lamp", new[] { "lamp" }, 20, 85f,
+                "Order_Lamp", "lamp", new[] { "lamp" }, 20, 100f,
                 new[] { "A lamp, please.", "One lamp for the hab.", "Selling lamps?" });
 
+            OrderDefinition plant = Order(
+                "Order_Plant", "plant", new[] { "plant" }, 16, 100f,
+                new[] { "A plant, please.", "Got a plant?", "One plant for the hab." });
+
+            OrderDefinition wrench = Order(
+                "Order_Wrench", "wrench", new[] { "wrench" }, 16, 100f,
+                new[] { "A wrench, please.", "Got a wrench?", "I'll take a wrench." });
+
+            OrderDefinition critter = Order(
+                "Order_Critter", "critter", new[] { "critter" }, 18, 80f,
+                new[] { "A critter, carefully.", "Got a critter?", "One critter, please." });
+
+            var easy = new List<OrderDefinition> { lamp, plant, wrench };
+            var twins = new List<OrderDefinition> { crate, berry, shard, lamp, plant, wrench };
+            var careful = new List<OrderDefinition> { crate, berry, shard, lamp, plant, wrench, flask, cell, critter };
+
             var shiftOne = Shift(
-                "Shift_01", 1, "Opening Shift",
-                "Your assistant knows no words at all. Point at something and press E to name it, then press T to send it fetching.",
-                new List<OrderDefinition> { crate, berry, shard },
-                4, 1, 6f, 17f, 1.35f);
+                "Shift_01", 1, "First Words",
+                "Easy words. One customer. Point at the object that matches their word and press E, then press T to send your assistant.",
+                easy,
+                3, 1, 4f, 16f, 2.1f);
 
             var shiftTwo = Shift(
-                "Shift_02", 2, "Delicate Stock",
-                "Two customers at a time now, and the fragile stock is out. A word that covers too much is about to get expensive.",
-                new List<OrderDefinition> { crate, berry, shard, flask, lamp },
-                5, 2, 5f, 14f, 1.05f);
+                "Shift_02", 2, "Lookalikes",
+                "Same kind of object, two colors or sizes. A word that covers too much will grab the wrong one.",
+                twins,
+                5, 1, 5f, 14f, 1.25f);
 
             var shiftThree = Shift(
-                "Shift_03", 3, "Rush Hour",
-                "Three deep and everything is on the shelves, including the power cells. Everything you taught it gets tested at once.",
-                new List<OrderDefinition> { crate, berry, shard, flask, lamp, cell },
-                6, 3, 4f, 11f, 0.9f);
+                "Shift_03", 3, "Careful Hands",
+                "Two customers at a time. The flask breaks, the critter runs, and the cell sparks.",
+                careful,
+                5, 2, 4f, 12f, 1f);
 
-            return new List<ShiftDefinition> { shiftOne, shiftTwo, shiftThree };
+            var shiftFour = Shift(
+                "Shift_04", 4, "Rush",
+                "Three customers. The words you already taught are how you keep up.",
+                careful,
+                6, 3, 3f, 10f, 0.85f);
+
+            return new List<ShiftDefinition> { shiftOne, shiftTwo, shiftThree, shiftFour };
         }
 
         private static OrderDefinition Order(string assetName, string word, string[] objectIds, int reward, float patience, string[] phrasings)

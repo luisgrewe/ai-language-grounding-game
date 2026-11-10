@@ -65,6 +65,10 @@ namespace GroundingGame.Companion
 
         public InteractableObject Carried { get; private set; }
 
+        public GuessResult LastGuess { get; private set; }
+
+        public string LastFetchWord { get; private set; }
+
         public float FollowDistance { get { return followDistance; } }
 
         public float ArriveThreshold { get { return arriveThreshold; } }
@@ -143,8 +147,11 @@ namespace GroundingGame.Companion
             }
 
             float speed = agent != null ? agent.velocity.magnitude : 0f;
-            bobPhase += Time.deltaTime * (3f + speed * 2.5f);
-            float amplitude = 0.04f + Mathf.Min(speed, 4f) * 0.025f;
+            bool gloat = Fsm != null && Fsm.IsIn<GloatingState>();
+            bool sulk = Fsm != null && Fsm.IsIn<SulkingState>();
+            float rate = gloat ? 16f : sulk ? 1.4f : 3f + speed * 2.5f;
+            float amplitude = gloat ? 0.28f : sulk ? 0.015f : 0.04f + Mathf.Min(speed, 4f) * 0.025f;
+            bobPhase += Time.deltaTime * rate;
             bodyVisual.localPosition = bodyBaseLocalPosition + new Vector3(0f, Mathf.Abs(Mathf.Sin(bobPhase)) * amplitude, 0f);
         }
 
@@ -208,7 +215,9 @@ namespace GroundingGame.Companion
                 SayFrom(BarkLibrary.NothingTaught, SpeechTone.Nonsense);
             }
 
+            LastFetchWord = word;
             GuessResult guess = Guesser.Resolve(word, transform.position);
+            LastGuess = guess;
 
             if (GuessMade != null)
             {
@@ -370,6 +379,39 @@ namespace GroundingGame.Companion
             }
 
             Carried = null;
+        }
+
+        /// <summary>Slides the carried item back to its plinth instead of throwing it on the floor.</summary>
+        public void ReturnCarriedHome()
+        {
+            if (Carried != null && Carried.Carryable != null)
+            {
+                Carried.Carryable.ReturnHome();
+            }
+
+            Carried = null;
+        }
+
+        public void ReleaseIfCarrying(InteractableObject item)
+        {
+            if (item == null)
+            {
+                return;
+            }
+
+            if (Carried != null && Carried != item)
+            {
+                ReturnCarriedHome();
+            }
+            else if (Carried == item)
+            {
+                Carried = null;
+            }
+
+            if (Fsm.IsIn<FetchingState>() || Fsm.IsIn<DeliveringState>())
+            {
+                Fsm.Change(new FollowState());
+            }
         }
 
         public void ClearCarried()

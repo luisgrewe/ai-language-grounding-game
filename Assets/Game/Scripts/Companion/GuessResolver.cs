@@ -82,11 +82,7 @@ namespace GroundingGame.Companion
             {
                 GuessResult result = ResolveFromEntry(neighbour, neighbour.Word, available, fromPosition, true);
                 result.kind = GuessKind.PhoneticNeighbour;
-                result.spokenReason = string.Format(
-                    PickLine(PhoneticLines),
-                    word,
-                    neighbour.Word,
-                    result.target != null ? result.target.DisplayName : "this");
+                result.spokenReason = string.Format(PickLine(PhoneticLines), word, neighbour.Word);
                 result.baseConfidence = 0.55f;
                 return result;
             }
@@ -120,9 +116,8 @@ namespace GroundingGame.Companion
                     target = fallback,
                     kind = GuessKind.MappingUnavailable,
                     spokenReason = string.Format(
-                        "I know what \"{0}\" means and there are none left. I brought the {1} instead.",
-                        word,
-                        fallback != null ? fallback.DisplayName : "nearest thing"),
+                        "I know what \"{0}\" means and there are none left. I brought something else.",
+                        word),
                     baseConfidence = 0.3f,
                     resolvedViaWord = word,
                     matchingCandidates = 0
@@ -136,18 +131,16 @@ namespace GroundingGame.Companion
             bool overgeneralized = matches.Count > 1;
 
             string reason;
+            string axis = entry.hypothesis.anchorDescriptor != null
+                ? entry.hypothesis.anchorDescriptor.DescribeAxis(entry.hypothesis.axis)
+                : "that";
             if (overgeneralized)
             {
-                reason = string.Format(
-                    PickLine(OvergeneralizedLines),
-                    word,
-                    entry.hypothesis.anchorDescriptor.DescribeAxis(entry.hypothesis.axis),
-                    chosen != null ? chosen.DisplayName : "this",
-                    matches.Count);
+                reason = string.Format(PickLine(OvergeneralizedLines), word, axis, matches.Count);
             }
             else
             {
-                reason = string.Format(PickLine(ConfidentLines), word, chosen != null ? chosen.DisplayName : "this");
+                reason = string.Format(PickLine(ConfidentLines), word);
             }
 
             return new GuessResult
@@ -168,10 +161,7 @@ namespace GroundingGame.Companion
             {
                 target = chosen,
                 kind = GuessKind.Salience,
-                spokenReason = string.Format(
-                    PickLine(SalienceLines),
-                    word,
-                    chosen != null ? chosen.DisplayName : "best thing"),
+                spokenReason = string.Format(PickLine(SalienceLines), word),
                 baseConfidence = 0.4f,
                 resolvedViaWord = null,
                 matchingCandidates = 0
@@ -278,36 +268,36 @@ namespace GroundingGame.Companion
             return lines[random.Next(lines.Length)];
         }
 
-        // {0} word, {1} chosen object
+        // {0} word
         private static readonly string[] ConfidentLines =
         {
-            "\"{0}\". Yes. The {1}. Obviously.",
-            "One \"{0}\", which is the {1}. I am very good at this.",
-            "\"{0}\" means the {1}. I remembered!"
+            "\"{0}\". Yes. This one. Obviously.",
+            "One \"{0}\". I remember which one you pointed at.",
+            "\"{0}\". I know this one."
         };
 
-        // {0} word, {1} axis value, {2} chosen object, {3} match count
+        // {0} word, {1} axis value, {2} match count
         private static readonly string[] OvergeneralizedLines =
         {
-            "You taught me \"{0}\" means anything {1}. The {2} is {1}. So this is a \"{0}\".",
-            "\"{0}\" is {1}, and I found {3} of those. I brought the {2}.",
-            "All {1} things are \"{0}\", yes? The {2} is {1}. Therefore: correct."
+            "You taught me \"{0}\" means anything {1}. I found {2}. This one counts.",
+            "\"{0}\" is {1}, and I found {2} of those. I picked one.",
+            "All {1} things are \"{0}\", yes? Therefore: this one."
         };
 
-        // {0} unknown word, {1} known word, {2} chosen object
+        // {0} unknown word, {1} known word
         private static readonly string[] PhoneticLines =
         {
-            "\"{0}\"? \"{0}\" sounds like \"{1}\". This is a \"{1}\". Here is the {2}.",
-            "I do not know \"{0}\", but it is nearly \"{1}\", so: the {2}.",
-            "\"{0}\", \"{1}\", almost the same word. I brought the {2}."
+            "\"{0}\"? That sounds like \"{1}\". So I brought a \"{1}\".",
+            "I do not know \"{0}\", but it is nearly \"{1}\".",
+            "\"{0}\", \"{1}\", almost the same word. Close enough."
         };
 
-        // {0} unknown word, {1} chosen object
+        // {0} unknown word
         private static readonly string[] SalienceLines =
         {
-            "I have never heard \"{0}\", so I brought the best thing. The {1}.",
-            "\"{0}\" is a new word! I chose the {1}, because look at it.",
-            "No idea what \"{0}\" is. The {1} seemed important."
+            "I have never heard \"{0}\", so I brought the shiniest thing.",
+            "\"{0}\" is a new word. I chose the one that looks important.",
+            "No idea what \"{0}\" is. This one seemed important."
         };
     }
 }

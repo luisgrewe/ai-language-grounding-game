@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Text;
+using GroundingGame.Knowledge;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -18,11 +19,20 @@ namespace GroundingGame.Language
     {
         [SerializeField] private string endpoint = "http://localhost:11434/api/generate";
         [SerializeField] private string model = "llama3.2";
-        [SerializeField] private float timeoutSeconds = 8f;
+        [SerializeField] private float timeoutSeconds = 3f;
 
         private IInstructionInterpreter fallback = new RuleBasedInterpreter();
+        private KnowledgeBase knowledge;
+        private bool announcedFallback;
+
+        public event Action FellBack;
 
         public string Name { get { return "Ollama:" + model; } }
+
+        public void SetKnowledge(KnowledgeBase knowledgeBase)
+        {
+            knowledge = knowledgeBase;
+        }
 
         public void Interpret(string text, Action<ActionProposal> onComplete)
         {
@@ -48,13 +58,14 @@ namespace GroundingGame.Language
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     Debug.LogWarning("[OllamaInterpreter] Backend unavailable, falling back to templates: " + request.error);
+                    NoteFallback();
                     fallback.Interpret(text, onComplete);
                     yield break;
                 }
 
                 string word = ExtractWord(request.downloadHandler.text);
 
-                if (string.IsNullOrEmpty(word))
+                if (string.IsNullOrEmpty(word) || word == "UNKNOWN" || (knowledge != null && !knowledge.Knows(word)))
                 {
                     fallback.Interpret(text, onComplete);
                     yield break;
@@ -73,11 +84,51 @@ namespace GroundingGame.Language
             }
         }
 
-        private static string BuildPrompt(string text)
+        private void NoteFallback()
         {
-            return "You convert a market trader's instruction into one action for a helper robot. " +
-                   "The only supported action is FETCH. Reply with exactly one line in the form " +
-                   "FETCH:<single target word> and nothing else. Instruction: " + text;
+            if (announcedFallback)
+            {
+                return;
+            }
+
+            announcedFallback = true;
+            if (FellBack != null)
+            {
+                FellBack();
+            }
+        }
+
+        private string BuildPrompt(string text)
+        {
+            var builder = new StringBuilder();
+            builder.Append("You are a market helper. You only understand words you were taught. ");
+            builder.Append("Reply with exactly one line: FETCH:<one taught word> or FETCH:UNKNOWN. ");
+            builder.Append("Taught words:");
+
+            if (knowledge == null || knowledge.Count == 0)
+            {
+                builder.Append(" none.");
+            }
+            else
+            {
+                foreach (VocabularyEntry entry in knowledge.Entries)
+                {
+                    if (entry == null || entry.hypothesis == null)
+                    {
+                        continue;
+                    }
+
+                    builder.Append(" ");
+                    builder.Append(entry.Word);
+                    builder.Append(" (");
+                    builder.Append(entry.hypothesis.Describe());
+                    builder.Append(")");
+                }
+            }
+
+            builder.Append(" Instruction: ");
+            builder.Append(text);
+            return builder.ToString();
         }
 
         /// <summary>Pulls the target word out of the model's reply without a JSON dependency.</summary>

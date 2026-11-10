@@ -364,6 +364,24 @@ namespace GroundingGame.Knowledge
             return candidates.Count > 0 ? candidates[candidates.Count - 1].Key : GeneralizationAxis.Exact;
         }
 
+        /// <summary>
+        /// Pins a belief the current level wants the player to see. Level 1 locks a new word to
+        /// the exact object that was pointed at, so the first fetches are not a guessing game.
+        /// </summary>
+        public void StageBelief(string word, GeneralizationAxis axis, bool lockAxis)
+        {
+            VocabularyEntry entry = Find(word);
+            if (entry == null || entry.hypothesis == null)
+            {
+                return;
+            }
+
+            entry.hypothesis.axis = axis;
+            entry.hypothesis.axisLocked = lockAxis;
+            entry.hypothesis.axisConfidence = lockAxis ? 0.95f : 0.7f;
+            RaiseChanged();
+        }
+
         public void Clear()
         {
             entries.Clear();

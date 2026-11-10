@@ -89,7 +89,7 @@ namespace GroundingGame.Teaching
 
             if (companion != null)
             {
-                companion.SayFormat(BarkLibrary.Narrowed, SpeechTone.Sad, word);
+                companion.SayFormat(BarkLibrary.Learned, SpeechTone.Happy, word);
             }
 
             Clear();

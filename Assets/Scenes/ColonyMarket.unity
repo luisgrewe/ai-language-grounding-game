@@ -8912,7 +8912,7 @@ MonoBehaviour:
   vocabularyPanel: {fileID: 1815028093}
   debrief: {fileID: 1215550840}
   pauseMenu: {fileID: 44554511}
-  useLocalLlm: 0
+  useLocalLlm: 1
   ollamaModel: llama3.2
 --- !u!114 &1195082720
 MonoBehaviour:
@@ -8938,6 +8938,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 3472611c62c144078b5c6b03453001e6, type: 2}
   - {fileID: 11400000, guid: 263cbd5a1a5e545978e1dc7cc7c0f155, type: 2}
   - {fileID: 11400000, guid: 93ec36e63d5ef4da1ab201552af4c628, type: 2}
+  - {fileID: 11400000, guid: 5b7d3a1e9c2f4b6a8d0e1f3a5c7b9d24, type: 2}
 --- !u!114 &1195082721
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -39,6 +39,20 @@ namespace GroundingGame.Companion
             "Fine. \"{0}\" is broader than I assumed."
         };
 
+        public static readonly string[] FirstSuccess =
+        {
+            "You pointed. I fetched. That is the whole trick.",
+            "A word, a point, a delivery. I am learning.",
+            "I used the word you taught. Look."
+        };
+
+        public static readonly string[] Learned =
+        {
+            "Not every lookalike. I know this one now.",
+            "Sharper. I will not grab the wrong twin.",
+            "You pointed again. The word got smaller. Good."
+        };
+
         public static readonly string[] Gloat =
         {
             "Correct! I am an excellent assistant.",

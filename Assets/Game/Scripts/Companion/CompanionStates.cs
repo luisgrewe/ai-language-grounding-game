@@ -189,6 +189,15 @@ namespace GroundingGame.Companion
             if (brain.HasArrivedAt(target.ApproachPosition, brain.ArriveThreshold))
             {
                 brain.StopMoving();
+
+                if (target.Carryable != null && target.Carryable.IsHeld && brain.Carried != target)
+                {
+                    brain.Say("You have it. Take it to the customer.");
+                    brain.ClearTarget();
+                    brain.Fsm.Change(new FollowState());
+                    return;
+                }
+
                 brain.PickUp(target);
                 brain.Fsm.Change(new DeliveringState(guess, word, issuedAt));
             }
@@ -205,6 +214,7 @@ namespace GroundingGame.Companion
         private readonly float issuedAt;
         private float elapsed;
         private bool announced;
+        private bool handedOver;
 
         public DeliveringState(GuessResult guess, string word, float issuedAt)
         {
@@ -253,6 +263,12 @@ namespace GroundingGame.Companion
 
             if (brain.HasArrivedAt(brain.DeliveryPoint.position, brain.ArriveThreshold))
             {
+                if (handedOver)
+                {
+                    return;
+                }
+
+                handedOver = true;
                 brain.StopMoving();
 
                 var attempt = new DeliveryAttempt
@@ -264,6 +280,11 @@ namespace GroundingGame.Companion
                 };
 
                 brain.RaiseDeliveryArrived(attempt);
+
+                if (brain.Fsm.IsIn<DeliveringState>())
+                {
+                    brain.Fsm.Change(new FollowState());
+                }
             }
         }
 
@@ -287,7 +308,7 @@ namespace GroundingGame.Companion
         public void Tick(CompanionBrain brain)
         {
             elapsed += Time.deltaTime;
-            brain.transform.Rotate(Vector3.up, 260f * Time.deltaTime, Space.World);
+            brain.transform.Rotate(Vector3.up, 460f * Time.deltaTime, Space.World);
 
             if (elapsed > 1.6f)
             {

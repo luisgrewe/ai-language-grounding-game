@@ -23,6 +23,10 @@ namespace GroundingGame.Stall
         private Renderer[] moodRenderers;
         private MaterialPropertyBlock block;
         private bool served;
+        private bool cheering;
+        private float cheerTime;
+        private Vector3 cheerOrigin;
+        private Vector3 cheerScale;
 
         public OrderDefinition Order { get; private set; }
 
@@ -65,6 +69,12 @@ namespace GroundingGame.Stall
 
         private void Update()
         {
+            if (cheering)
+            {
+                Cheer();
+                return;
+            }
+
             switch (Phase)
             {
                 case CustomerPhase.Arriving:
@@ -126,6 +136,16 @@ namespace GroundingGame.Stall
 
         private void UpdateMood()
         {
+            if (block == null)
+            {
+                block = new MaterialPropertyBlock();
+            }
+
+            if (moodRenderers == null && moodIndicator != null)
+            {
+                moodRenderers = moodIndicator.GetComponentsInChildren<Renderer>();
+            }
+
             if (moodRenderers == null)
             {
                 return;
@@ -148,7 +168,34 @@ namespace GroundingGame.Stall
 
         public void Serve()
         {
+            if (cheering || Phase == CustomerPhase.Leaving || Phase == CustomerPhase.Gone)
+            {
+                return;
+            }
+
             served = true;
+            cheering = true;
+            cheerTime = 0f;
+            cheerOrigin = transform.position;
+            cheerScale = transform.localScale;
+        }
+
+        private void Cheer()
+        {
+            cheerTime += Time.deltaTime;
+            float t = Mathf.Clamp01(cheerTime / 0.42f);
+            float hop = Mathf.Sin(t * Mathf.PI);
+            transform.position = cheerOrigin + Vector3.up * hop * 0.5f;
+            transform.localScale = cheerScale * (1f + hop * 0.2f);
+
+            if (t < 1f)
+            {
+                return;
+            }
+
+            cheering = false;
+            transform.position = cheerOrigin;
+            transform.localScale = cheerScale;
             Leave();
         }
 

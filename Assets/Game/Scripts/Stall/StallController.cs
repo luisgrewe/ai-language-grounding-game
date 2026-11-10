@@ -30,6 +30,7 @@ namespace GroundingGame.Stall
         private SaveSystem saveSystem;
 
         private readonly List<Customer> activeCustomers = new List<Customer>();
+        private readonly List<OrderDefinition> shuffleBag = new List<OrderDefinition>();
         private Customer[] slotOccupants = new Customer[0];
 
         private ShiftDefinition currentShift;
@@ -39,12 +40,15 @@ namespace GroundingGame.Stall
         private float nextSpawnTime;
         private int wordsTaughtAtShiftStart;
         private int creditsAtShiftStart;
+        private string lastRequestedWord;
 
         public ShiftDefinition CurrentShift { get { return currentShift; } }
 
         public bool ShiftActive { get { return shiftActive; } }
 
         public IReadOnlyList<Customer> ActiveCustomers { get { return activeCustomers; } }
+
+        public bool LastDeliveryByCompanion { get; private set; }
 
         public Transform CounterPoint { get { return counterPoint; } }
 
@@ -108,6 +112,12 @@ namespace GroundingGame.Stall
             {
                 metrics.wordsTaught++;
             }
+
+            // Level 1 is the easy one: a new word means the exact object the player pointed at.
+            if (currentShift != null && currentShift.shiftNumber <= 1 && entry != null)
+            {
+                knowledge.StageBelief(entry.Word, GeneralizationAxis.Exact, true);
+            }
         }
 
         // --- Shift lifecycle ----------------------------------------------
@@ -128,6 +138,8 @@ namespace GroundingGame.Stall
             nextSpawnTime = Time.time + currentShift.firstSpawnDelay;
             wordsTaughtAtShiftStart = knowledge != null ? knowledge.Count : 0;
             creditsAtShiftStart = profile != null ? profile.credits : 0;
+            shuffleBag.Clear();
+            lastRequestedWord = null;
 
             if (ShiftStarted != null)
             {
@@ -204,7 +216,98 @@ namespace GroundingGame.Stall
                 return null;
             }
 
-            return currentShift.orderPool[UnityEngine.Random.Range(0, currentShift.orderPool.Count)];
+            if (shuffleBag.Count == 0)
+            {
+                RefillShuffle();
+            }
+
+            if (shuffleBag.Count == 0)
+            {
+                return null;
+            }
+
+            if (shuffleBag.Count > 1 && shuffleBag[0] != null && shuffleBag[0].requestedWord == lastRequestedWord)
+            {
+                OrderDefinition first = shuffleBag[0];
+                shuffleBag[0] = shuffleBag[shuffleBag.Count - 1];
+                shuffleBag[shuffleBag.Count - 1] = first;
+            }
+
+            OrderDefinition order = shuffleBag[0];
+            shuffleBag.RemoveAt(0);
+            if (order != null)
+            {
+                lastRequestedWord = order.requestedWord;
+            }
+
+            return order;
+        }
+
+        private void RefillShuffle()
+        {
+            shuffleBag.Clear();
+            for (int i = 0; i < currentShift.orderPool.Count; i++)
+            {
+                if (currentShift.orderPool[i] != null)
+                {
+                    shuffleBag.Add(currentShift.orderPool[i]);
+                }
+            }
+
+            for (int i = shuffleBag.Count - 1; i > 0; i--)
+            {
+                int swap = UnityEngine.Random.Range(0, i + 1);
+                OrderDefinition held = shuffleBag[i];
+                shuffleBag[i] = shuffleBag[swap];
+                shuffleBag[swap] = held;
+            }
+        }
+
+        public Customer FindWaiting()
+        {
+            Customer longest = null;
+            float worst = float.MaxValue;
+
+            for (int i = 0; i < activeCustomers.Count; i++)
+            {
+                Customer customer = activeCustomers[i];
+                if (customer.Phase != CustomerPhase.Waiting)
+                {
+                    continue;
+                }
+
+                if (customer.PatienceRemaining < worst)
+                {
+                    worst = customer.PatienceRemaining;
+                    longest = customer;
+                }
+            }
+
+            return longest;
+        }
+
+        public bool WaitingWants(InteractableObject item)
+        {
+            if (item == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < activeCustomers.Count; i++)
+            {
+                Customer customer = activeCustomers[i];
+                if (customer.Phase != CustomerPhase.Waiting || customer.Order == null)
+                {
+                    continue;
+                }
+
+                if (customer.Order.IsSatisfiedBy(item.ObjectId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private int FreeSlotIndex()
@@ -265,6 +368,7 @@ namespace GroundingGame.Stall
 
             AdjustReputation(-0.15f);
             RaiseNotice("A customer gave up waiting and left.");
+            MarketJuice.WalkOff(customer != null ? customer.transform.position : transform.position);
 
             if (CustomerResolved != null)
             {
@@ -309,7 +413,7 @@ namespace GroundingGame.Stall
             if (customer == null)
             {
                 RaiseNotice("Nobody at the counter ordered that.");
-                companion.DropCarried();
+                companion.ReturnCarriedHome();
                 companion.ReturnToFollow();
                 return;
             }
@@ -328,6 +432,7 @@ namespace GroundingGame.Stall
 
         private void AcceptDelivery(Customer customer, InteractableObject item, string word, bool byCompanion)
         {
+            LastDeliveryByCompanion = byCompanion;
             int reward = customer.Order != null ? customer.Order.reward : 10;
 
             if (profile != null)
@@ -360,9 +465,14 @@ namespace GroundingGame.Stall
             {
                 companion.ClearCarried();
                 companion.Gloat();
+                if (currentShift != null && currentShift.shiftNumber <= 1)
+                {
+                    companion.Say(BarkLibrary.Pick(BarkLibrary.FirstSuccess), SpeechTone.Happy);
+                }
             }
 
             RaiseNotice(string.Format("Order filled. +{0} credits.", reward));
+            MarketJuice.Celebrate(customer.transform.position, reward);
 
             if (CustomerResolved != null)
             {
@@ -412,12 +522,23 @@ namespace GroundingGame.Stall
                 {
                     companion.ClearCarried();
                 }
+                else if (consequence != null && consequence.kind == ConsequenceKind.Fled)
+                {
+                    companion.ClearCarried();
+                }
                 else
                 {
-                    companion.DropCarried();
+                    companion.ReturnCarriedHome();
                 }
 
-                companion.Sulk();
+                if (attempt.guess != null && attempt.guess.kind == GuessKind.Overgeneralized)
+                {
+                    companion.Say("I thought every matching thing counted.", SpeechTone.Overreach);
+                }
+                else
+                {
+                    companion.Sulk();
+                }
             }
 
             // The order stays open: the customer still wants their thing, so the mistake has to be
@@ -428,6 +549,7 @@ namespace GroundingGame.Stall
             }
 
             RequestSave();
+            MarketJuice.Miss(customer != null ? customer.transform.position : transform.position);
         }
 
         /// <summary>
@@ -457,6 +579,7 @@ namespace GroundingGame.Stall
             }
 
             RaiseNotice("Nobody ordered that.");
+            MarketJuice.Miss(counterPoint != null ? counterPoint.position : transform.position);
             return false;
         }
 

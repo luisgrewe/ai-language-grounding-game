@@ -3,7 +3,9 @@ using System.Text;
 using GroundingGame.Companion;
 using GroundingGame.Core;
 using GroundingGame.Knowledge;
+using GroundingGame.Knowledge;
 using GroundingGame.Stall;
+using GroundingGame.Teaching;
 using GroundingGame.World;
 using TMPro;
 using UnityEngine;
@@ -80,6 +82,12 @@ namespace GroundingGame.UI
 
         // Full-screen feedback
         private Image flash;
+        private float flashFade = 1.6f;
+        private CoachBar coach;
+        private RectTransform callout;
+        private TextMeshProUGUI calloutLabel;
+        private CanvasGroup calloutGroup;
+        private float calloutHide;
 
         private void Awake()
         {
@@ -91,6 +99,9 @@ namespace GroundingGame.UI
             BuildCorrectionBanner();
             BuildCarryChip();
             BuildFlash();
+            BuildCallout();
+            coach = gameObject.AddComponent<CoachBar>();
+            coach.Build(transform);
         }
 
         public void Initialize(GameContext context, Camera camera)
@@ -114,6 +125,15 @@ namespace GroundingGame.UI
 
             ctx.Companion.StateChanged += SetStateChip;
             ctx.Carry.CarriedChanged += OnCarriedChanged;
+            ctx.Knowledge.WordCorrected += OnWordSharpened;
+            ctx.Knowledge.HypothesisNarrowed += OnWordSharpened;
+
+            if (coach != null)
+            {
+                coach.Bind(ctx);
+            }
+
+            MarketJuice.Shouted += ShowCallout;
 
             SetStateChip(ctx.Companion.Fsm != null ? ctx.Companion.Fsm.CurrentName : "Idle");
             OnCarriedChanged(null);
@@ -135,6 +155,9 @@ namespace GroundingGame.UI
             ctx.Instruct.Notice -= PushToast;
             ctx.Companion.StateChanged -= SetStateChip;
             ctx.Carry.CarriedChanged -= OnCarriedChanged;
+            ctx.Knowledge.WordCorrected -= OnWordSharpened;
+            ctx.Knowledge.HypothesisNarrowed -= OnWordSharpened;
+            MarketJuice.Shouted -= ShowCallout;
         }
 
         // --- Construction --------------------------------------------------
@@ -171,9 +194,9 @@ namespace GroundingGame.UI
                 "Ledger",
                 UiTheme.RadiusLarge,
                 UiTheme.Glass,
-                UiTheme.Amber.Translucent(0.5f),
-                UiTheme.Amber.Translucent(0.14f),
-                24f);
+                UiTheme.Amber.Translucent(0.85f),
+                UiTheme.Amber.Translucent(0.32f),
+                28f);
 
             UiFactory.Pin(card, new Vector2(0f, 1f), new Vector2(300f, 136f), new Vector2(28f, 24f));
 
@@ -332,6 +355,24 @@ namespace GroundingGame.UI
             flash.transform.SetAsFirstSibling();
         }
 
+        private void BuildCallout()
+        {
+            callout = UiFactory.Card(
+                transform,
+                "Callout",
+                UiTheme.RadiusLarge,
+                UiTheme.GlassDeep,
+                UiTheme.Green,
+                UiTheme.Green.Translucent(0.45f),
+                28f);
+
+            UiFactory.Place(callout, new Vector2(0.5f, 0.64f), new Vector2(0.5f, 0.64f), new Vector2(-340f, -42f), new Vector2(340f, 42f));
+            calloutLabel = UiFactory.Label(callout, "Shout", string.Empty, 40, TextAlignmentOptions.Center, UiTheme.Green, FontStyles.Bold, 1f, false);
+            UiFactory.Stretch(calloutLabel.rectTransform);
+            calloutGroup = UiFactory.Group(callout.gameObject);
+            callout.gameObject.SetActive(false);
+        }
+
         // --- Live updates --------------------------------------------------
 
         private void Update()
@@ -347,6 +388,8 @@ namespace GroundingGame.UI
             UpdateTickets();
             UpdateToasts();
             FadeFlash();
+            FadeCallout();
+            UpdateCarryHint();
         }
 
         private void UpdateReticle()
@@ -379,8 +422,8 @@ namespace GroundingGame.UI
 
             bool correcting = ctx.Verdict != null && ctx.Verdict.HasPending;
             promptLabel.text = correcting
-                ? "[E]  this is what I meant"
-                : "[E]  teach a word for this";
+                ? "E  ·  this is the one you meant"
+                : "E  ·  teach a word for this";
             promptLabel.color = correcting ? UiTheme.Pink : UiTheme.Ink;
 
             beliefLabel.text = DescribeBeliefs(hovered);
@@ -436,10 +479,18 @@ namespace GroundingGame.UI
             if (displayedCredits != ctx.Profile.credits)
             {
                 int from = displayedCredits;
+                int gained = ctx.Profile.credits - displayedCredits;
                 displayedCredits = ctx.Profile.credits;
+                creditsLabel.color = new Color(1f, 0.92f, 0.55f);
                 UiTween.CountTo(from, displayedCredits, 0.45f, value => creditsLabel.text = value.ToString());
-                UiTween.Punch(creditsLabel.transform, 1.12f, 0.2f);
+                UiTween.Punch(creditsLabel.transform, gained > 0 ? 1.34f : 1.12f, 0.28f);
+                if (gained > 0)
+                {
+                    FlashScreen(new Color(1f, 0.82f, 0.35f, 0.22f), 2.4f);
+                }
             }
+
+            creditsLabel.color = Color.Lerp(creditsLabel.color, UiTheme.Ink, 2.2f * Time.deltaTime);
 
             reputationBar.fillAmount = Mathf.Lerp(reputationBar.fillAmount, ctx.Profile.reputation, 4f * Time.deltaTime);
             reputationBar.color = UiTheme.Gauge(ctx.Profile.reputation);
@@ -537,7 +588,7 @@ namespace GroundingGame.UI
             UiFactory.Place(ticket.request.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -68f), new Vector2(-20f, -14f));
 
             ticket.statusChip = UiFactory.Graphic(card, "StatusChip", UiSprites.Fill(8), UiTheme.Amber.Translucent(0.18f));
-            UiFactory.Place(ticket.statusChip.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(20f, 28f), new Vector2(160f, 50f));
+            UiFactory.Place(ticket.statusChip.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(20f, 28f), new Vector2(230f, 50f));
 
             ticket.status = UiFactory.Label(ticket.statusChip.transform, "Status", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.Center, UiTheme.Amber, FontStyles.Bold, 3f, false);
             UiFactory.Stretch(ticket.status.rectTransform);
@@ -572,13 +623,13 @@ namespace GroundingGame.UI
 
                 // Whether the alien stands a chance is the single most useful thing to surface:
                 // it tells the player whether to teach first or just give the order.
-                bool known = ctx.Knowledge != null &&
-                             ticket.customer.Order != null &&
-                             ctx.Knowledge.Knows(ticket.customer.Order.requestedWord);
-
-                ticket.status.text = known ? "word is taught" : "word is unknown";
-                ticket.status.color = known ? UiTheme.Green : UiTheme.Amber;
-                ticket.statusChip.color = (known ? UiTheme.Green : UiTheme.Amber).Translucent(0.16f);
+                ticket.status.text = CoachBar.TicketLine(ctx, ticket.customer);
+                ticket.status.color = ticket.status.text.IndexOf("Teach", System.StringComparison.Ordinal) >= 0
+                    ? UiTheme.Amber
+                    : ticket.status.text.IndexOf("Fix", System.StringComparison.Ordinal) >= 0
+                        ? UiTheme.Pink
+                        : UiTheme.Green;
+                ticket.statusChip.color = ticket.status.color.Translucent(0.16f);
 
                 if (fraction < 0.25f && !ticket.warned)
                 {
@@ -590,7 +641,9 @@ namespace GroundingGame.UI
 
         private void OnCustomerResolved(Customer customer, bool success)
         {
-            FlashScreen(success ? UiTheme.Green.Translucent(0.16f) : UiTheme.Red.Translucent(0.2f));
+            FlashScreen(
+                success ? new Color(0.45f, 1f, 0.62f, 0.34f) : UiTheme.Red.Translucent(0.24f),
+                success ? 1.8f : 0.9f);
         }
 
         // --- Feed ----------------------------------------------------------
@@ -602,13 +655,34 @@ namespace GroundingGame.UI
                 return;
             }
 
+            Color border = UiTheme.Cyan.Translucent(0.45f);
+            Color glow = new Color(0f, 0f, 0f, 0f);
+            if (message.IndexOf("Order filled", System.StringComparison.Ordinal) >= 0)
+            {
+                border = UiTheme.Green;
+                glow = UiTheme.Green.Translucent(0.4f);
+            }
+            else if (message.IndexOf("sharper", System.StringComparison.Ordinal) >= 0)
+            {
+                border = UiTheme.Violet;
+                glow = UiTheme.Violet.Translucent(0.35f);
+            }
+            else if (message.IndexOf("alarm", System.StringComparison.Ordinal) >= 0
+                || message.IndexOf("bolts", System.StringComparison.Ordinal) >= 0
+                || message.IndexOf("didn't", System.StringComparison.Ordinal) >= 0)
+            {
+                border = UiTheme.Pink;
+                glow = UiTheme.Pink.Translucent(0.28f);
+            }
+
             RectTransform card = UiFactory.Card(
                 toastColumn,
                 "Toast",
                 UiTheme.RadiusSmall,
                 UiTheme.GlassDeep,
-                UiTheme.Cyan.Translucent(0.24f),
-                new Color(0f, 0f, 0f, 0f));
+                border,
+                glow,
+                glow.a > 0.01f ? 16f : 0f);
 
             TextMeshProUGUI label = UiFactory.Label(card, "Label", message, UiTheme.SizeSmall, TextAlignmentOptions.Left, UiTheme.Ink);
             UiFactory.Stretch(label.rectTransform, 14f);
@@ -695,7 +769,7 @@ namespace GroundingGame.UI
         private void ShowCorrection(string word, InteractableObject wrongItem)
         {
             correctionLabel.text = string.Format(
-                "It handed over the wrong thing for \u201c{0}\u201d.\nPoint at what you actually meant and press E.   (Esc to skip)",
+                "It brought the wrong thing for \u201c{0}\u201d.\nPoint at the one you meant and press E.   Escape skips.",
                 word);
 
             correctionBanner.gameObject.SetActive(true);
@@ -707,6 +781,39 @@ namespace GroundingGame.UI
         {
             correctionBanner.gameObject.SetActive(false);
         }
+
+        private void UpdateCarryHint()
+        {
+            if (ctx == null || ctx.Carry == null || !carryChip.gameObject.activeSelf)
+            {
+                return;
+            }
+
+            bool ready = ctx.Stall != null && ctx.Stall.WaitingWants(ctx.Carry.Carried) && AtCounter();
+            carryLabel.text = ready
+                ? "Left click  ·  hand it to the customer"
+                : "E  ·  name it     Left click  ·  counter or shelf";
+        }
+
+        private bool AtCounter()
+        {
+            if (ctx.Stall == null || ctx.Stall.CounterPoint == null || ctx.PlayerRig == null)
+            {
+                return false;
+            }
+
+            return Vector3.Distance(ctx.PlayerRig.transform.position, ctx.Stall.CounterPoint.position) <= 4.4f;
+        }
+
+        private void OnWordSharpened(VocabularyEntry entry)
+        {
+            if (entry != null && !string.IsNullOrEmpty(entry.Word))
+            {
+                PushToast(entry.Word + " got sharper.");
+            }
+        }
+
+        public CoachBar Coach { get { return coach; } }
 
         // --- Carrying ------------------------------------------------------
 
@@ -720,15 +827,65 @@ namespace GroundingGame.UI
                 return;
             }
 
-            carryLabel.text = "[E] name it   ·   [LMB] counter / shelf";
+            carryLabel.text = "E  ·  name it     Left click  ·  counter or shelf";
             UiTween.PopIn(carryChip, 0.2f, 0.88f);
         }
 
         // --- Feedback ------------------------------------------------------
 
-        public void FlashScreen(Color color)
+        public void FlashScreen(Color color, float fade = 1.6f)
         {
-            flash.color = color;
+            if (color.a > flash.color.a)
+            {
+                flash.color = color;
+                flashFade = fade;
+            }
+        }
+
+        private void ShowCallout(string text, Color color)
+        {
+            if (callout == null)
+            {
+                return;
+            }
+
+            callout.gameObject.SetActive(true);
+            calloutLabel.text = text;
+            calloutLabel.color = color;
+            Image border = callout.Find("Border").GetComponent<Image>();
+            Image glow = callout.Find("Glow").GetComponent<Image>();
+            if (border != null)
+            {
+                border.color = color;
+            }
+
+            if (glow != null)
+            {
+                glow.color = color.Translucent(0.4f);
+            }
+
+            calloutGroup.alpha = 1f;
+            calloutHide = Time.unscaledTime + 0.9f;
+            UiTween.PopIn(callout, 0.18f, 0.72f);
+        }
+
+        private void FadeCallout()
+        {
+            if (callout == null || !callout.gameObject.activeSelf)
+            {
+                return;
+            }
+
+            if (Time.unscaledTime < calloutHide)
+            {
+                return;
+            }
+
+            calloutGroup.alpha = Mathf.MoveTowards(calloutGroup.alpha, 0f, Time.unscaledDeltaTime * 3.2f);
+            if (calloutGroup.alpha <= 0.02f)
+            {
+                callout.gameObject.SetActive(false);
+            }
         }
 
         private void FadeFlash()
@@ -739,7 +896,7 @@ namespace GroundingGame.UI
                 return;
             }
 
-            color.a = Mathf.MoveTowards(color.a, 0f, Time.deltaTime * 0.7f);
+            color.a = Mathf.MoveTowards(color.a, 0f, Time.deltaTime * flashFade);
             flash.color = color;
         }
     }

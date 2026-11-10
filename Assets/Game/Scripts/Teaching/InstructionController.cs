@@ -29,6 +29,9 @@ namespace GroundingGame.Teaching
 
         public event Action<string> Notice;
 
+        /// <summary>The word a waiting customer is using, filled in by the bootstrap.</summary>
+        public string HintWord { get; set; }
+
         public void Initialize(
             KnowledgeBase knowledgeBase,
             SessionMetrics sessionMetrics,
@@ -95,7 +98,7 @@ namespace GroundingGame.Teaching
             {
                 companion.Say("That was not an instruction I can act on.");
                 companion.ReturnToFollow();
-                RaiseNotice("Try something like \"fetch the cube\".");
+                RaiseNotice("Try: fetch the " + (string.IsNullOrEmpty(HintWord) ? "lamp" : HintWord));
                 return;
             }
 
@@ -115,6 +118,11 @@ namespace GroundingGame.Teaching
             }
 
             companion.BeginFetch(proposal.targetWord);
+        }
+
+        public void SetInterpreter(IInstructionInterpreter instructionInterpreter)
+        {
+            interpreter = instructionInterpreter;
         }
 
         public void CancelPrompt()

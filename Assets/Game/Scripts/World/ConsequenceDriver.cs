@@ -45,7 +45,7 @@ namespace GroundingGame.World
                 {
                     kind = ConsequenceKind.Shattered,
                     subject = subject,
-                    headline = string.Format("The {0} does not survive the handover.", subject.DisplayName),
+                    headline = "That one does not survive the handover.",
                     creditCost = 12,
                     reputationCost = 0.12f
                 };
@@ -58,7 +58,7 @@ namespace GroundingGame.World
                 {
                     kind = ConsequenceKind.Sparked,
                     subject = subject,
-                    headline = string.Format("The {0} arcs and trips the stall alarm.", subject.DisplayName),
+                    headline = "That one arcs and trips the stall alarm.",
                     creditCost = 18,
                     reputationCost = 0.18f
                 };
@@ -71,7 +71,7 @@ namespace GroundingGame.World
                 {
                     kind = ConsequenceKind.Fled,
                     subject = subject,
-                    headline = string.Format("The {0} panics and bolts across the market.", subject.DisplayName),
+                    headline = "That one panics and bolts across the market.",
                     creditCost = 8,
                     reputationCost = 0.1f
                 };
@@ -84,7 +84,7 @@ namespace GroundingGame.World
                 {
                     kind = ConsequenceKind.None,
                     subject = subject,
-                    headline = string.Format("The customer did not order a {0}.", subject.DisplayName),
+                    headline = "They didn't want that one.",
                     creditCost = 0,
                     reputationCost = 0.06f
                 };
