@@ -356,7 +356,7 @@ namespace GroundingGame.Core
 
         private void OnShiftStarted(ShiftDefinition shift)
         {
-            instruct.QuickSendEnabled = shift != null && shift.shiftNumber <= 1;
+            instruct.QuickSendEnabled = shift != null && shift.shiftNumber <= 2;
 
             if (shift == null || shift.shiftNumber < 3 || !useLocalLlm)
             {

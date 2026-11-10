@@ -690,12 +690,28 @@ namespace GroundingGame.EditorTools
                 "Order_Wrench", "wrench", new[] { "wrench" }, 16, 100f,
                 new[] { "A wrench, please.", "Got a wrench?", "I'll take a wrench." });
 
+            OrderDefinition red = Order(
+                "Order_Red", "red", new[] { "crate_red" }, 24, 90f,
+                new[] { "I need the red one.", "Got anything red?", "Bring me a red object." });
+
+            OrderDefinition blue = Order(
+                "Order_Blue", "blue", new[] { "crate_blue" }, 24, 90f,
+                new[] { "I need the blue one.", "Got anything blue?", "Bring me a blue object." });
+
+            OrderDefinition small = Order(
+                "Order_Small", "small", new[] { "shard_small" }, 26, 90f,
+                new[] { "I need a small one.", "Do you have anything small?", "A small object, please." });
+
+            OrderDefinition large = Order(
+                "Order_Large", "large", new[] { "shard_large" }, 26, 90f,
+                new[] { "I need a large one.", "Do you have anything big?", "A large object, please." });
+
             OrderDefinition critter = Order(
                 "Order_Critter", "critter", new[] { "critter" }, 18, 80f,
                 new[] { "A critter, carefully.", "Got a critter?", "One critter, please." });
 
             var easy = new List<OrderDefinition> { lamp, plant, wrench };
-            var twins = new List<OrderDefinition> { crate, berry, shard, lamp, plant, wrench };
+            var twins = new List<OrderDefinition> { red, blue, small, large };
             var careful = new List<OrderDefinition> { crate, berry, shard, lamp, plant, wrench, flask, cell, critter };
 
             var shiftOne = Shift(
