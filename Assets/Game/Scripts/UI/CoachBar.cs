@@ -242,15 +242,19 @@ namespace GroundingGame.UI
                 ? "Send \"" + word + "\""
                 : "fetch the " + word;
             detail = ctx.Instruct != null && ctx.Instruct.QuickSendEnabled
-                ? (awaitingRetry
-                    ? "Press T. No typing: the customer's word is the whole experiment."
-                    : FeatureLesson(word)
-                        ? "Reference: the " + FeatureAnchorName(word) + ". Press T to test the feature."
+                ? FeatureLesson(word)
+                    ? (awaitingRetry
+                        ? "Reference: the " + FeatureAnchorName(word) + ". Press T to retry with the sharper meaning."
+                        : "Reference: the " + FeatureAnchorName(word) + ". Press T to test the feature.")
+                    : (awaitingRetry
+                        ? "Press T. No typing: the customer's word is the whole experiment."
                         : "Press T to let your assistant act on the word they used.")
-                : (awaitingRetry
-                    ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
-                    : FeatureLesson(word)
-                        ? "Reference: the " + FeatureAnchorName(word) + ". Send the feature or pick it up."
+                : FeatureLesson(word)
+                    ? (awaitingRetry
+                        ? "Reference: the " + FeatureAnchorName(word) + ". Send the feature again or pick it up."
+                        : "Reference: the " + FeatureAnchorName(word) + ". Send the feature or pick it up.")
+                    : (awaitingRetry
+                        ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
                         : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.");
         }
 
