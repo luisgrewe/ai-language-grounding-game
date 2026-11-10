@@ -22,6 +22,12 @@ namespace GroundingGame.Teaching
 
         public IInstructionInterpreter Interpreter { get { return interpreter; } }
 
+        /// <summary>Lets the first shift turn the customer's visible word into a one-key order.</summary>
+        public bool QuickSendEnabled { get; set; }
+
+        /// <summary>Supplies the word currently requested at the counter.</summary>
+        public Func<string> QuickWordProvider { get; set; }
+
         /// <summary>Raised when the player opens the instruct prompt.</summary>
         public event Action InstructPromptRequested;
 
@@ -59,7 +65,15 @@ namespace GroundingGame.Teaching
 
             if (keyboard.tKey.wasPressedThisFrame)
             {
-                OpenPrompt();
+                string quickWord = QuickWordProvider != null ? QuickWordProvider() : null;
+                if (QuickSendEnabled && !string.IsNullOrEmpty(quickWord))
+                {
+                    SubmitInstruction("fetch the " + quickWord);
+                }
+                else
+                {
+                    OpenPrompt();
+                }
             }
         }
 

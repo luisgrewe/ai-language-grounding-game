@@ -240,6 +240,12 @@ namespace GroundingGame.Core
             yield return PressKey(Key.T);
 
             TextPromptPanel prompt = FindOpenPrompt();
+            if (ctx.Instruct != null && ctx.Instruct.QuickSendEnabled && prompt == null)
+            {
+                Check("T sends the visible customer word without a prompt", ctx.Companion.IsBusy);
+                yield break;
+            }
+
             if (!Check("T opens the instruct prompt", prompt != null))
             {
                 yield break;

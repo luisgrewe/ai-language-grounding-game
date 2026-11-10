@@ -122,6 +122,7 @@ namespace GroundingGame.Core
             teach.Initialize(knowledge, companion);
             verdict.Initialize(knowledge, metrics, companion);
             instruct.Initialize(knowledge, metrics, companion, ResolveInterpreter());
+            instruct.QuickWordProvider = WaitingWord;
 
             carry.DeliveryHandler = stall.TryPlayerDelivery;
             carry.CounterPoint = stall.CounterPoint;
@@ -355,6 +356,8 @@ namespace GroundingGame.Core
 
         private void OnShiftStarted(ShiftDefinition shift)
         {
+            instruct.QuickSendEnabled = shift != null && shift.shiftNumber <= 1;
+
             if (shift == null || shift.shiftNumber < 3 || !useLocalLlm)
             {
                 instruct.SetInterpreter(new RuleBasedInterpreter());

@@ -744,6 +744,11 @@ namespace GroundingGame.Stall
         {
             InteractableObject item = attempt.item;
 
+            if (customer != null)
+            {
+                customer.ReactToMistake();
+            }
+
             if (metrics != null)
             {
                 metrics.misinterpretations++;

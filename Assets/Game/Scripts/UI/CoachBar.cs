@@ -235,10 +235,16 @@ namespace GroundingGame.UI
             }
 
             key = "T";
-            action = "fetch the " + word;
-            detail = awaitingRetry
-                ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
-                : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.";
+            action = ctx.Instruct != null && ctx.Instruct.QuickSendEnabled
+                ? "Send \"" + word + "\""
+                : "fetch the " + word;
+            detail = ctx.Instruct != null && ctx.Instruct.QuickSendEnabled
+                ? (awaitingRetry
+                    ? "Press T. No typing: the customer's word is the whole experiment."
+                    : "Press T to let your assistant act on the word they used.")
+                : (awaitingRetry
+                    ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
+                    : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.");
         }
 
         public static string TicketLine(GameContext ctx, Customer customer)

@@ -27,6 +27,7 @@ namespace GroundingGame.Stall
         private float cheerTime;
         private Vector3 cheerOrigin;
         private Vector3 cheerScale;
+        private float mistakeTime;
 
         public OrderDefinition Order { get; private set; }
 
@@ -73,6 +74,17 @@ namespace GroundingGame.Stall
             {
                 Cheer();
                 return;
+            }
+
+            if (mistakeTime > 0f)
+            {
+                mistakeTime -= Time.deltaTime;
+                float shake = Mathf.Sin((0.65f - mistakeTime) * 42f) * 0.08f;
+                transform.localRotation = Quaternion.Euler(0f, shake * 90f, shake * 35f);
+            }
+            else
+            {
+                transform.localRotation = Quaternion.identity;
             }
 
             switch (Phase)
@@ -178,6 +190,14 @@ namespace GroundingGame.Stall
             cheerTime = 0f;
             cheerOrigin = transform.position;
             cheerScale = transform.localScale;
+        }
+
+        public void ReactToMistake()
+        {
+            if (Phase == CustomerPhase.Waiting)
+            {
+                mistakeTime = 0.65f;
+            }
         }
 
         private void Cheer()
