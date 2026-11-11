@@ -24,6 +24,17 @@ namespace GroundingGame.UI
         private TextMeshProUGUI earningsLabel;
         private RectTransform statColumn;
         private Button continueButton;
+        private Button practiceButton;
+        private RectTransform practiceCard;
+        private TextMeshProUGUI practiceTarget;
+        private TextMeshProUGUI practiceStatus;
+        private readonly Button[] practiceChoices = new Button[3];
+        private readonly TextMeshProUGUI[] practiceChoiceLabels = new TextMeshProUGUI[3];
+        private List<string> practiceWords = new List<string>();
+        private string practiceAnswer;
+        private int practiceRound;
+        private int practiceScore;
+        private bool practiceOpen;
 
         private readonly List<GameObject> statRows = new List<GameObject>();
 
@@ -92,8 +103,51 @@ namespace GroundingGame.UI
             layout.childForceExpandWidth = true;
 
             continueButton = UiFactory.Button(card, "Continue", "start next shift", UiTheme.Amber.Translucent(0.18f), UiTheme.Amber, UiTheme.Ink, UiTheme.RadiusMedium);
-            UiFactory.Place(continueButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-150f, 34f), new Vector2(150f, 88f));
+            UiFactory.Place(continueButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-182f, 34f), new Vector2(-36f, 88f));
             continueButton.onClick.AddListener(OnContinue);
+
+            practiceButton = UiFactory.Button(card, "Practice", "word hop practice", UiTheme.Violet.Translucent(0.18f), UiTheme.Violet, UiTheme.Ink, UiTheme.RadiusMedium);
+            UiFactory.Place(practiceButton.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(36f, 34f), new Vector2(182f, 88f));
+            practiceButton.onClick.AddListener(OpenPractice);
+
+            BuildPracticeCard();
+        }
+
+        private void BuildPracticeCard()
+        {
+            practiceCard = UiFactory.Card(
+                backdrop,
+                "WordHop",
+                UiTheme.RadiusLarge,
+                UiTheme.Glass,
+                UiTheme.Violet,
+                UiTheme.Violet.Translucent(0.25f),
+                28f);
+            UiFactory.Place(practiceCard, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-360f, -250f), new Vector2(360f, 250f));
+
+            UiFactory.Place(
+                UiFactory.Eyebrow(practiceCard, "Eyebrow", "optional practice room", UiTheme.Violet).rectTransform,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -42f), new Vector2(-30f, -24f));
+
+            UiFactory.Label(practiceCard, "Title", "WORD HOP", UiTheme.SizeTitle, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
+            UiFactory.Place(practiceCard.Find("Title").GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -92f), new Vector2(-30f, -50f));
+
+            practiceTarget = UiFactory.Label(practiceCard, "Target", string.Empty, UiTheme.SizeDisplay, TextAlignmentOptions.Center, UiTheme.Amber, FontStyles.Bold, 0f, false);
+            UiFactory.Place(practiceTarget.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -180f), new Vector2(-30f, -105f));
+
+            practiceStatus = UiFactory.Label(practiceCard, "Status", string.Empty, UiTheme.SizeBody, TextAlignmentOptions.Center, UiTheme.Dim, FontStyles.Normal, 0f, true);
+            UiFactory.Place(practiceStatus.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -220f), new Vector2(-30f, -176f));
+
+            for (int i = 0; i < practiceChoices.Length; i++)
+            {
+                int choice = i;
+                practiceChoices[i] = UiFactory.Button(practiceCard, "Platform" + i, string.Empty, UiTheme.Cyan.Translucent(0.16f), UiTheme.Cyan, UiTheme.Ink, UiTheme.RadiusMedium);
+                UiFactory.Place(practiceChoices[i].GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(30f + i * 220f, 90f), new Vector2(210f + i * 220f, 156f));
+                practiceChoiceLabels[i] = practiceChoices[i].GetComponentInChildren<TextMeshProUGUI>();
+                practiceChoices[i].onClick.AddListener(() => ChoosePracticeWord(choice));
+            }
+
+            practiceCard.gameObject.SetActive(false);
         }
 
         public void Show(ShiftRecord record)
@@ -106,6 +160,8 @@ namespace GroundingGame.UI
             titleLabel.text = string.Format("Shift {0} wrapped", record.shiftNumber);
             earningsLabel.text = string.Format("{0:+0;-0} cr", record.creditsEarned);
             earningsLabel.color = record.creditsEarned >= 0 ? UiTheme.Amber : UiTheme.Red;
+            practiceOpen = false;
+            practiceCard.gameObject.SetActive(false);
 
             ClearStats();
 
@@ -139,6 +195,9 @@ namespace GroundingGame.UI
 
             backdrop.gameObject.SetActive(true);
             InputGate.Capture();
+            practiceButton.interactable = ctx != null && ctx.Knowledge != null && CountWords() >= 2;
+            practiceButton.GetComponentInChildren<TextMeshProUGUI>().text =
+                practiceButton.interactable ? "WORD HOP PRACTICE" : "TEACH 2 WORDS TO UNLOCK";
 
             UiTween.Fade(group, 0f, 1f, 0.22f);
             UiTween.PopIn(card, 0.36f, 0.9f);
@@ -180,6 +239,12 @@ namespace GroundingGame.UI
 
         private void OnContinue()
         {
+            if (practiceOpen)
+            {
+                ClosePractice();
+                return;
+            }
+
             backdrop.gameObject.SetActive(false);
             InputGate.Release();
 
@@ -187,6 +252,124 @@ namespace GroundingGame.UI
             {
                 ContinueRequested();
             }
+        }
+
+        private int CountWords()
+        {
+            int count = 0;
+            foreach (string word in ctx.Knowledge.Words)
+            {
+                if (!string.IsNullOrEmpty(word))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        private void OpenPractice()
+        {
+            practiceWords = new List<string>(ctx.Knowledge.Words);
+            if (practiceWords.Count < 2)
+            {
+                return;
+            }
+
+            practiceRound = 0;
+            practiceScore = 0;
+            practiceOpen = true;
+            card.gameObject.SetActive(false);
+            practiceCard.gameObject.SetActive(true);
+            NextPracticeRound();
+        }
+
+        private void NextPracticeRound()
+        {
+            if (practiceRound >= 5)
+            {
+                FinishPractice();
+                return;
+            }
+
+            practiceAnswer = practiceWords[UnityEngine.Random.Range(0, practiceWords.Count)];
+            var choices = new List<string> { practiceAnswer };
+            while (choices.Count < practiceChoices.Length)
+            {
+                string candidate = practiceWords[UnityEngine.Random.Range(0, practiceWords.Count)];
+                if (!choices.Contains(candidate))
+                {
+                    choices.Add(candidate);
+                }
+            }
+
+            for (int i = choices.Count - 1; i > 0; i--)
+            {
+                int swap = UnityEngine.Random.Range(0, i + 1);
+                string held = choices[i];
+                choices[i] = choices[swap];
+                choices[swap] = held;
+            }
+
+            practiceTarget.text = "Find \"" + practiceAnswer + "\"";
+            practiceStatus.text = string.Format("Platform run {0} / 5    Score {1}", practiceRound + 1, practiceScore);
+            for (int i = 0; i < practiceChoices.Length; i++)
+            {
+                practiceChoiceLabels[i].text = choices[i].ToUpperInvariant();
+                practiceChoices[i].interactable = true;
+            }
+        }
+
+        private void ChoosePracticeWord(int choice)
+        {
+            if (choice < 0 || choice >= practiceChoices.Length)
+            {
+                return;
+            }
+
+            bool correct = practiceChoiceLabels[choice].text.Equals(practiceAnswer, StringComparison.OrdinalIgnoreCase);
+            practiceScore += correct ? 1 : 0;
+            practiceRound++;
+            practiceStatus.text = correct ? "Correct platform!" : "Missed it. Keep hopping.";
+
+            for (int i = 0; i < practiceChoices.Length; i++)
+            {
+                practiceChoices[i].interactable = false;
+            }
+
+            NextPracticeRound();
+        }
+
+        private void FinishPractice()
+        {
+            int reward = practiceScore * 3;
+            if (ctx.Profile != null)
+            {
+                ctx.Profile.credits += reward;
+            }
+
+            if (ctx.Save != null)
+            {
+                ctx.Save.SaveNow();
+            }
+
+            practiceTarget.text = "Run complete";
+            practiceStatus.text = string.Format("{0} / 5 correct. +{1} credits.", practiceScore, reward);
+            for (int i = 0; i < practiceChoices.Length; i++)
+            {
+                practiceChoices[i].gameObject.SetActive(false);
+            }
+            practiceButton.gameObject.SetActive(false);
+            continueButton.GetComponentInChildren<TextMeshProUGUI>().text = "RETURN TO DEBRIEF";
+        }
+
+        private void ClosePractice()
+        {
+            practiceOpen = false;
+            practiceCard.gameObject.SetActive(false);
+            card.gameObject.SetActive(true);
+            practiceButton.gameObject.SetActive(true);
+            continueButton.GetComponentInChildren<TextMeshProUGUI>().text = "START NEXT SHIFT";
         }
     }
 }
