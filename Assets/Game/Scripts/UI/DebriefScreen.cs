@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GroundingGame.Core;
-using GroundingGame.Knowledge;
 using GroundingGame.Persistence;
-using GroundingGame.World;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -26,16 +24,6 @@ namespace GroundingGame.UI
         private TextMeshProUGUI earningsLabel;
         private RectTransform statColumn;
         private Button continueButton;
-        private Button practiceButton;
-        private RectTransform practiceCard;
-        private TextMeshProUGUI practiceTarget;
-        private TextMeshProUGUI practiceStatus;
-        private Button practiceExitButton;
-        private List<string> practiceWords = new List<string>();
-        private string practiceWord;
-        private InteractableObject practiceObject;
-        private int practiceRound;
-        private bool practiceOpen;
 
         private readonly List<GameObject> statRows = new List<GameObject>();
 
@@ -104,46 +92,8 @@ namespace GroundingGame.UI
             layout.childForceExpandWidth = true;
 
             continueButton = UiFactory.Button(card, "Continue", "start next shift", UiTheme.Amber.Translucent(0.18f), UiTheme.Amber, UiTheme.Ink, UiTheme.RadiusMedium);
-            UiFactory.Place(continueButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-182f, 34f), new Vector2(-36f, 88f));
+            UiFactory.Place(continueButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-150f, 34f), new Vector2(150f, 88f));
             continueButton.onClick.AddListener(OnContinue);
-
-            practiceButton = UiFactory.Button(card, "Practice", "word hunt", UiTheme.Violet.Translucent(0.18f), UiTheme.Violet, UiTheme.Ink, UiTheme.RadiusMedium);
-            UiFactory.Place(practiceButton.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(36f, 34f), new Vector2(182f, 88f));
-            practiceButton.onClick.AddListener(OpenPractice);
-
-            BuildPracticeCard();
-        }
-
-        private void BuildPracticeCard()
-        {
-            practiceCard = UiFactory.Card(
-                backdrop,
-                "WordHop",
-                UiTheme.RadiusLarge,
-                UiTheme.Glass,
-                UiTheme.Violet,
-                UiTheme.Violet.Translucent(0.25f),
-                28f);
-            UiFactory.Place(practiceCard, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-360f, -250f), new Vector2(360f, 250f));
-
-            UiFactory.Place(
-                UiFactory.Eyebrow(practiceCard, "Eyebrow", "optional practice hunt", UiTheme.Violet).rectTransform,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -42f), new Vector2(-30f, -24f));
-
-            UiFactory.Label(practiceCard, "Title", "WORD HUNT", UiTheme.SizeTitle, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
-            UiFactory.Place(practiceCard.Find("Title").GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -92f), new Vector2(-30f, -50f));
-
-            practiceTarget = UiFactory.Label(practiceCard, "Target", string.Empty, UiTheme.SizeDisplay, TextAlignmentOptions.Center, UiTheme.Amber, FontStyles.Bold, 0f, false);
-            UiFactory.Place(practiceTarget.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -180f), new Vector2(-30f, -105f));
-
-            practiceStatus = UiFactory.Label(practiceCard, "Status", string.Empty, UiTheme.SizeBody, TextAlignmentOptions.Center, UiTheme.Dim, FontStyles.Normal, 0f, true);
-            UiFactory.Place(practiceStatus.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(30f, -220f), new Vector2(-30f, -176f));
-
-            practiceExitButton = UiFactory.Button(practiceCard, "Exit", "return to debrief", UiTheme.Ink.Translucent(0.12f), UiTheme.Ink.Translucent(0.35f), UiTheme.Ink, UiTheme.RadiusMedium);
-            UiFactory.Place(practiceExitButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-130f, 34f), new Vector2(130f, 82f));
-            practiceExitButton.onClick.AddListener(ClosePractice);
-
-            practiceCard.gameObject.SetActive(false);
         }
 
         public void Show(ShiftRecord record)
@@ -156,8 +106,6 @@ namespace GroundingGame.UI
             titleLabel.text = string.Format("Shift {0} wrapped", record.shiftNumber);
             earningsLabel.text = string.Format("{0:+0;-0} cr", record.creditsEarned);
             earningsLabel.color = record.creditsEarned >= 0 ? UiTheme.Amber : UiTheme.Red;
-            practiceOpen = false;
-            practiceCard.gameObject.SetActive(false);
 
             ClearStats();
 
@@ -191,9 +139,6 @@ namespace GroundingGame.UI
 
             backdrop.gameObject.SetActive(true);
             InputGate.Capture();
-            practiceButton.interactable = ctx != null && ctx.Knowledge != null && CountWords() >= 2;
-            practiceButton.GetComponentInChildren<TextMeshProUGUI>().text =
-                practiceButton.interactable ? "WORD HUNT" : "TEACH 2 WORDS TO UNLOCK";
 
             UiTween.Fade(group, 0f, 1f, 0.22f);
             UiTween.PopIn(card, 0.36f, 0.9f);
@@ -235,155 +180,12 @@ namespace GroundingGame.UI
 
         private void OnContinue()
         {
-            if (practiceOpen)
-            {
-                ClosePractice();
-                return;
-            }
-
             backdrop.gameObject.SetActive(false);
             InputGate.Release();
 
             if (ContinueRequested != null)
             {
                 ContinueRequested();
-            }
-        }
-
-        private int CountWords()
-        {
-            int count = 0;
-            foreach (string word in ctx.Knowledge.Words)
-            {
-                if (!string.IsNullOrEmpty(word))
-                {
-                    count++;
-                }
-            }
-
-            return count;
-        }
-
-        private void OpenPractice()
-        {
-            if (ctx == null || ctx.Carry == null || ctx.Carry.Carried != null)
-            {
-                return;
-            }
-
-            practiceWords = new List<string>(ctx.Knowledge.Words);
-            if (practiceWords.Count == 0)
-            {
-                return;
-            }
-
-            practiceRound = 0;
-            practiceOpen = true;
-            card.gameObject.SetActive(false);
-            practiceCard.gameObject.SetActive(true);
-            practiceExitButton.gameObject.SetActive(true);
-            backdrop.GetComponent<Image>().raycastTarget = false;
-            InputGate.Release();
-            ctx.Carry.DeliveryHandler = TryHuntDelivery;
-            NextHunt();
-        }
-
-        private void NextHunt()
-        {
-            if (practiceRound >= 3)
-            {
-                FinishHunt();
-                return;
-            }
-
-            practiceObject = null;
-            for (int attempt = 0; attempt < practiceWords.Count; attempt++)
-            {
-                practiceWord = practiceWords[UnityEngine.Random.Range(0, practiceWords.Count)];
-                VocabularyEntry entry = ctx.Knowledge.Find(practiceWord);
-                string objectId = entry != null && entry.hypothesis != null ? entry.hypothesis.anchorObjectId : null;
-                practiceObject = WorldRegistry.Find(objectId);
-                if (practiceObject != null && practiceObject.Carryable != null && practiceObject.gameObject.activeInHierarchy)
-                {
-                    break;
-                }
-            }
-
-            if (practiceObject == null)
-            {
-                practiceStatus.text = "No learned object is available right now.";
-                return;
-            }
-
-            practiceTarget.text = "Find \"" + practiceWord + "\"";
-            practiceStatus.text = string.Format(
-                "Hunt {0} / 3. Find the real object, pick it up, and bring it to the counter.",
-                practiceRound + 1);
-        }
-
-        private void Update()
-        {
-            if (!practiceOpen || practiceObject == null || ctx == null || ctx.Carry == null)
-            {
-                return;
-            }
-
-            if (ctx.Carry.Carried == practiceObject)
-            {
-                practiceStatus.text = "You found it. Walk to the counter and click to deliver.";
-            }
-            else if (ctx.Carry.Carried != null)
-            {
-                practiceStatus.text = "That is not \"" + practiceWord + "\". Return it and search again.";
-            }
-        }
-
-        private bool TryHuntDelivery(InteractableObject item)
-        {
-            if (item != practiceObject)
-            {
-                practiceStatus.text = "Wrong object. The word \"" + practiceWord + "\" still needs grounding.";
-                return false;
-            }
-
-            if (item.Carryable != null)
-            {
-                item.Carryable.ReturnHome();
-            }
-
-            if (ctx.Profile != null)
-            {
-                ctx.Profile.credits += 4;
-            }
-
-            if (ctx.Save != null)
-            {
-                ctx.Save.SaveNow();
-            }
-
-            practiceRound++;
-            practiceStatus.text = "Correct. The word held up in the real world. +4 credits.";
-            NextHunt();
-            return true;
-        }
-
-        private void FinishHunt()
-        {
-            practiceTarget.text = "Hunt complete";
-            practiceStatus.text = "Three learned words found. +12 credits total.";
-            practiceExitButton.gameObject.SetActive(true);
-        }
-
-        private void ClosePractice()
-        {
-            practiceOpen = false;
-            practiceCard.gameObject.SetActive(false);
-            card.gameObject.SetActive(true);
-            backdrop.GetComponent<Image>().raycastTarget = true;
-            InputGate.Capture();
-            if (ctx != null && ctx.Carry != null && ctx.Stall != null)
-            {
-                ctx.Carry.DeliveryHandler = ctx.Stall.TryPlayerDelivery;
             }
         }
     }
