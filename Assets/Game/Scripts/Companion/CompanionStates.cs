@@ -1,3 +1,4 @@
+using GroundingGame.Stall;
 using GroundingGame.World;
 using UnityEngine;
 
@@ -144,14 +145,22 @@ namespace GroundingGame.Companion
     {
         private readonly GuessResult guess;
         private readonly string word;
-        private readonly float issuedAt;
+        private const float ReviewSeconds = 5f;
+        private float reviewRemaining;
+        private bool reviewStarted;
+
+        public bool IsApproaching => !reviewStarted;
         private float elapsed;
 
-        public FetchingState(GuessResult guess, string word, float issuedAt)
+        public float ReviewFraction => reviewRemaining / ReviewSeconds;
+
+        private readonly Customer recipient;
+
+        public FetchingState(GuessResult guess, string word, Customer recipient)
         {
             this.guess = guess;
             this.word = word;
-            this.issuedAt = issuedAt;
+            this.recipient = recipient;
         }
 
         public string Name { get { return "Fetching"; } }
@@ -159,16 +168,11 @@ namespace GroundingGame.Companion
         public void Enter(CompanionBrain brain)
         {
             elapsed = 0f;
-            if (guess.target != null)
-            {
-                brain.SetDestination(guess.target.ApproachPosition);
-            }
+            brain.StopMoving();
         }
 
         public void Tick(CompanionBrain brain)
         {
-            elapsed += Time.deltaTime;
-
             InteractableObject target = guess.target;
             if (target == null || !target.gameObject.activeInHierarchy)
             {
@@ -177,6 +181,32 @@ namespace GroundingGame.Companion
                 return;
             }
 
+            if (reviewStarted)
+            {
+                if (reviewRemaining > 0f)
+                {
+                    if (!GroundingGame.Core.InputGate.UiCaptured)
+                    {
+                        reviewRemaining = Mathf.Max(0f, reviewRemaining - Time.deltaTime);
+                    }
+
+                    return;
+                }
+
+                if (target.Carryable != null && target.Carryable.IsHeld)
+                {
+                    brain.Say("You already have it.");
+                    brain.ReturnToFollow();
+                    return;
+                }
+
+                brain.ClearTarget();
+                brain.PickUp(target);
+                brain.Fsm.Change(new DeliveringState(guess, word, Time.time - elapsed, recipient));
+                return;
+            }
+
+            elapsed += Time.deltaTime;
             if (elapsed > brain.FetchTimeout)
             {
                 brain.Say("I cannot reach it. The market is against me.");
@@ -198,8 +228,9 @@ namespace GroundingGame.Companion
                     return;
                 }
 
-                brain.PickUp(target);
-                brain.Fsm.Change(new DeliveringState(guess, word, issuedAt));
+                reviewStarted = true;
+                reviewRemaining = ReviewSeconds;
+                brain.MarkTarget(guess);
             }
         }
 
@@ -216,11 +247,14 @@ namespace GroundingGame.Companion
         private bool announced;
         private bool handedOver;
 
-        public DeliveringState(GuessResult guess, string word, float issuedAt)
+        private readonly Customer recipient;
+
+        public DeliveringState(GuessResult guess, string word, float issuedAt, Customer recipient)
         {
             this.guess = guess;
             this.word = word;
             this.issuedAt = issuedAt;
+            this.recipient = recipient;
         }
 
         public string Name { get { return "Delivering"; } }
@@ -276,6 +310,7 @@ namespace GroundingGame.Companion
                     word = word,
                     item = brain.Carried,
                     guess = guess,
+                    recipient = recipient,
                     latencySeconds = Time.time - issuedAt
                 };
 

@@ -510,6 +510,24 @@ namespace GroundingGame.Stall
             }
         }
 
+        public int RecipientSlotCount => slotOccupants.Length;
+
+        public int SlotNumberFor(Customer customer)
+        {
+            return customer == null ? 0 : System.Array.IndexOf(slotOccupants, customer) + 1;
+        }
+
+        public Customer WaitingInSlot(int slot)
+        {
+            if (slot < 1 || slot > slotOccupants.Length)
+            {
+                return null;
+            }
+
+            Customer customer = slotOccupants[slot - 1];
+            return customer != null && customer.Phase == CustomerPhase.Waiting ? customer : null;
+        }
+
         public Customer FindWaiting()
         {
             Customer longest = null;
@@ -663,7 +681,19 @@ namespace GroundingGame.Stall
                 metrics.RecordLatency(attempt.latencySeconds);
             }
 
-            Customer customer = FindCustomerFor(attempt.word);
+            Customer customer = attempt.recipient;
+            if (ReferenceEquals(customer, null))
+            {
+                customer = FindCustomerFor(attempt.word);
+            }
+            else if (customer == null || customer.Phase != CustomerPhase.Waiting ||
+                     !activeCustomers.Contains(customer))
+            {
+                RaiseNotice("That customer has left. Choose a recipient and try again.");
+                companion.ReturnCarriedHome();
+                companion.ReturnToFollow();
+                return;
+            }
 
             if (customer == null)
             {
@@ -675,9 +705,19 @@ namespace GroundingGame.Stall
 
             bool correct = customer.Order != null && customer.Order.IsSatisfiedBy(attempt.item.ObjectId);
 
+            if (!correct && activeCustomers.Exists(other => other != customer &&
+                other != null && other.Phase == CustomerPhase.Waiting &&
+                other.Order != null && other.Order.IsSatisfiedBy(attempt.item.ObjectId)))
+            {
+                RaiseNotice("That item matches another order. Check the customer number and try again.");
+                companion.ReturnCarriedHome();
+                companion.ReturnToFollow();
+                return;
+            }
+
             if (correct)
             {
-                AcceptDelivery(customer, attempt.item, attempt.word, true);
+                AcceptDelivery(customer, attempt.item, attempt.word, true, attempt.guess?.specificityHint);
             }
             else
             {
@@ -685,7 +725,7 @@ namespace GroundingGame.Stall
             }
         }
 
-        private void AcceptDelivery(Customer customer, InteractableObject item, string word, bool byCompanion)
+        private void AcceptDelivery(Customer customer, InteractableObject item, string word, bool byCompanion, string specificityHint = null)
         {
             LastDeliveryByCompanion = byCompanion;
             int reward = customer.Order != null ? customer.Order.reward : 10;
@@ -730,7 +770,8 @@ namespace GroundingGame.Stall
                 MarketJuice.Celebrate(customer.transform.position, reward, proved);
             }
 
-            RaiseNotice(string.Format("Order filled. +{0} credits.", reward));
+            string success = string.Format("Order filled. +{0} credits.", reward);
+            RaiseNotice(string.IsNullOrEmpty(specificityHint) ? success : success + " " + specificityHint);
 
             if (CustomerResolved != null)
             {
@@ -796,7 +837,8 @@ namespace GroundingGame.Stall
 
                 if (attempt.guess != null && attempt.guess.kind == GuessKind.Overgeneralized)
                 {
-                    companion.Say("I thought every matching thing counted.", SpeechTone.Overreach);
+                    companion.Say($"I picked the {item.DisplayName} because it matched what I learned for \"{attempt.word}\". Point at the one you meant.",
+                        SpeechTone.Overreach);
                 }
                 else
                 {

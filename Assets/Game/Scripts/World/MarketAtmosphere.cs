@@ -68,7 +68,7 @@ namespace GroundingGame.World
 
         private static void WarmTheSun()
         {
-            Light[] lights = Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            Light[] lights = Object.FindObjectsByType<Light>();
             for (int i = 0; i < lights.Length; i++)
             {
                 Light light = lights[i];
@@ -134,7 +134,7 @@ namespace GroundingGame.World
 
         private static void PaintArchitecture()
         {
-            Renderer[] renderers = Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None);
+            Renderer[] renderers = Object.FindObjectsByType<Renderer>();
             var block = new MaterialPropertyBlock();
 
             for (int i = 0; i < renderers.Length; i++)
@@ -411,7 +411,7 @@ namespace GroundingGame.World
         private static void HangNightSky(Transform root)
         {
             Vector3 fromSun = new Vector3(0.35f, 0.75f, 0.55f);
-            Light[] lights = Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            Light[] lights = Object.FindObjectsByType<Light>();
             for (int i = 0; i < lights.Length; i++)
             {
                 Light light = lights[i];

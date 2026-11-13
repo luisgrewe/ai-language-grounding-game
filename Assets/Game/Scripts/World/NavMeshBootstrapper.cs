@@ -31,25 +31,31 @@ namespace GroundingGame.World
 
         private static void ReseatAgents()
         {
-            NavMeshAgent[] agents = Object.FindObjectsByType<NavMeshAgent>(FindObjectsSortMode.None);
+            NavMeshAgent[] agents = Object.FindObjectsByType<NavMeshAgent>();
 
             for (int i = 0; i < agents.Length; i++)
             {
                 NavMeshAgent agent = agents[i];
-                if (agent == null)
+                if (!agent.isActiveAndEnabled || agent.isOnNavMesh)
                 {
                     continue;
                 }
 
-                // Toggling forces the native agent to be created against the surface that now exists.
-                agent.enabled = false;
-                agent.enabled = true;
-
-                NavMeshHit hit;
-                if (NavMesh.SamplePosition(agent.transform.position, out hit, 6f, NavMesh.AllAreas))
+                var filter = new NavMeshQueryFilter
                 {
-                    agent.Warp(hit.position);
+                    agentTypeID = agent.agentTypeID,
+                    areaMask = agent.areaMask
+                };
+
+                agent.enabled = false;
+                if (!NavMesh.SamplePosition(agent.transform.position, out NavMeshHit hit, 6f, filter))
+                {
+                    Debug.LogWarning($"No compatible NavMesh point within 6 meters of {agent.name}.", agent);
+                    continue;
                 }
+
+                agent.transform.position = hit.position + Vector3.up * agent.baseOffset;
+                agent.enabled = true;
             }
         }
     }

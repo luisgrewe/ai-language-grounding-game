@@ -382,6 +382,86 @@ namespace GroundingGame.Knowledge
             RaiseChanged();
         }
 
+        public bool ForgetExample(string word, string objectId)
+        {
+            VocabularyEntry entry = Find(word);
+            if (entry == null || string.IsNullOrEmpty(objectId))
+            {
+                return false;
+            }
+
+            ConceptHypothesis hypothesis = entry.hypothesis;
+            var remaining = new List<string>(hypothesis.positiveExamples);
+            if (!string.IsNullOrEmpty(hypothesis.anchorObjectId) && !remaining.Contains(hypothesis.anchorObjectId))
+            {
+                remaining.Insert(0, hypothesis.anchorObjectId);
+            }
+
+            if (!remaining.Remove(objectId))
+            {
+                return false;
+            }
+
+            if (remaining.Count == 0)
+            {
+                return Forget(word);
+            }
+
+            ObjectDescriptor anchor = remaining[0] == hypothesis.anchorObjectId
+                ? hypothesis.anchorDescriptor
+                : DescriptorLookup?.Invoke(remaining[0]);
+            hypothesis.anchorObjectId = remaining[0];
+            hypothesis.anchorDescriptor = anchor?.Clone();
+            remaining.RemoveAt(0);
+            hypothesis.positiveExamples = remaining;
+
+            GeneralizationAxis previous = hypothesis.axis;
+            hypothesis.axis = GeneralizationAxis.Exact;
+            hypothesis.axisLocked = true;
+            hypothesis.axisConfidence = 1f;
+
+            if (anchor != null && remaining.Count > 0)
+            {
+                var shared = ConceptMatcher.SharedAxes(anchor, anchor);
+                foreach (string example in remaining)
+                {
+                    ObjectDescriptor descriptor = DescriptorLookup?.Invoke(example);
+                    if (descriptor == null)
+                    {
+                        shared.Clear();
+                        break;
+                    }
+
+                    var axes = ConceptMatcher.SharedAxes(anchor, descriptor);
+                    shared.RemoveAll(axis => !axes.Contains(axis));
+                }
+
+                shared.RemoveAll(axis => !IsAxisConsistentWithNegatives(hypothesis, axis));
+                if (shared.Count > 0)
+                {
+                    hypothesis.axis = shared.Contains(previous) ? previous : shared[0];
+                    hypothesis.axisLocked = shared.Count == 1;
+                    hypothesis.axisConfidence = hypothesis.axisLocked ? 1f : 0.6f;
+                }
+            }
+
+            entry.timesTested = 0;
+            entry.timesCorrect = 0;
+            RaiseChanged();
+            return true;
+        }
+
+        public bool Forget(string word)
+        {
+            if (!entries.Remove(ConceptMatcher.Normalize(word)))
+            {
+                return false;
+            }
+
+            RaiseChanged();
+            return true;
+        }
+
         public void Clear()
         {
             entries.Clear();

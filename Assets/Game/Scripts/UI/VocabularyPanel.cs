@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using GroundingGame.Core;
 using GroundingGame.Knowledge;
+using GroundingGame.World;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -243,7 +244,15 @@ namespace GroundingGame.UI
                 (locked ? UiTheme.Green : UiTheme.Amber).Translucent(0.3f),
                 new Color(0f, 0f, 0f, 0f));
 
-            UiFactory.SizeHint(card.gameObject, 74f);
+            var examples = new List<string>(entry.hypothesis.positiveExamples);
+            string anchor = entry.hypothesis.anchorObjectId;
+            if (!string.IsNullOrEmpty(anchor) && !examples.Contains(anchor))
+            {
+                examples.Insert(0, anchor);
+            }
+
+            float exampleHeight = examples.Count * 34f;
+            UiFactory.SizeHint(card.gameObject, 112f + exampleHeight);
             rows.Add(card.gameObject);
 
             TextMeshProUGUI word = UiFactory.Label(
@@ -271,7 +280,7 @@ namespace GroundingGame.UI
                 0f,
                 false);
 
-            UiFactory.Place(belief.rectTransform, new Vector2(0f, 0f), new Vector2(0.75f, 0f), new Vector2(20f, 14f), new Vector2(0f, 36f));
+            UiFactory.Place(belief.rectTransform, new Vector2(0f, 0f), new Vector2(0.75f, 0f), new Vector2(20f, 52f + exampleHeight + exampleHeight), new Vector2(0f, 74f + exampleHeight));
 
             string masteryText = entry.NotYetEvaluated
                 ? "not yet evaluated"
@@ -307,8 +316,53 @@ namespace GroundingGame.UI
                     0f,
                     false);
 
-                UiFactory.Place(corrections.rectTransform, new Vector2(0.55f, 0f), new Vector2(1f, 0f), new Vector2(0f, 14f), new Vector2(-20f, 34f));
+                UiFactory.Place(corrections.rectTransform, new Vector2(0.55f, 0f), new Vector2(1f, 0f), new Vector2(0f, 52f + exampleHeight), new Vector2(-20f, 72f + exampleHeight));
             }
+
+            var forget = UiFactory.Button(card, "ForgetWord", "Forget word",
+                UiTheme.GlassDeep, UiTheme.Pink, UiTheme.Ink);
+            UiFactory.Place((RectTransform)forget.transform, new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-154f, 10f), new Vector2(-20f, 42f));
+            forget.onClick.AddListener(() =>
+            {
+                if (ctx.Knowledge.Forget(entry.Word))
+                {
+                    SaveVocabularyChange(entry.Word);
+                }
+            });
+
+            for (int i = 0; i < examples.Count; i++)
+            {
+                string example = examples[i];
+                string name = WorldRegistry.Find(example)?.DisplayName ?? example;
+                float bottom = 44f + (examples.Count - i - 1) * 34f;
+                var label = UiFactory.Label(card, "Example", name, UiTheme.SizeSmall,
+                    TextAlignmentOptions.Left, UiTheme.Ink);
+                UiFactory.Place(label.rectTransform, Vector2.zero, Vector2.right,
+                    new Vector2(20f, bottom), new Vector2(-180f, bottom + 30f));
+
+                var remove = UiFactory.Button(card, "ForgetExample", "Forget example",
+                    UiTheme.GlassDeep, UiTheme.Pink, UiTheme.Ink);
+                UiFactory.Place((RectTransform)remove.transform, Vector2.right, Vector2.right,
+                    new Vector2(-174f, bottom), new Vector2(-20f, bottom + 30f));
+                remove.onClick.AddListener(() =>
+                {
+                    if (ctx.Knowledge.ForgetExample(entry.Word, example))
+                    {
+                        SaveVocabularyChange(entry.Word);
+                    }
+                });
+            }
+        }
+
+        private void SaveVocabularyChange(string word)
+        {
+            if (ctx.Verdict.PendingWord == word)
+            {
+                ctx.Verdict.Dismiss();
+            }
+
+            ctx.Save.SaveNow();
         }
     }
 }

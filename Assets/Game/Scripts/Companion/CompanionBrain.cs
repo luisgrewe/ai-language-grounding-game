@@ -1,6 +1,7 @@
 using System;
 using GroundingGame.Knowledge;
 using GroundingGame.World;
+using GroundingGame.Stall;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -12,6 +13,7 @@ namespace GroundingGame.Companion
         public InteractableObject item;
         public GuessResult guess;
         public float latencySeconds;
+        public Customer recipient;
     }
 
     /// <summary>
@@ -208,7 +210,7 @@ namespace GroundingGame.Companion
         /// The player gives an instruction. The alien resolves it through memory, announces its
         /// reasoning whether or not that reasoning is sound, and commits to a target.
         /// </summary>
-        public GuessResult BeginFetch(string word)
+        public GuessResult BeginFetch(string word, string color = null, Customer recipient = null, string assumption = null, bool recipientUnspecified = false)
         {
             if (Knowledge == null)
             {
@@ -221,12 +223,14 @@ namespace GroundingGame.Companion
             }
 
             LastFetchWord = word;
-            GuessResult guess = Guesser.Resolve(word, transform.position);
+            GuessResult guess = Guesser.Resolve(word, transform.position, color);
 
             if (RetargetFetch != null && guess != null && guess.target != null)
             {
                 InteractableObject swapped = RetargetFetch(word, guess.target);
-                if (swapped != null && swapped != guess.target)
+                if (swapped != null && swapped != guess.target &&
+                    (string.IsNullOrEmpty(color) || (swapped.Descriptor != null &&
+                    string.Equals(swapped.Descriptor.color.ToString(), color, StringComparison.OrdinalIgnoreCase))))
                 {
                     guess.target = swapped;
                     guess.kind = GuessKind.Overgeneralized;
@@ -255,7 +259,8 @@ namespace GroundingGame.Companion
                 GuessMade(guess);
             }
 
-            Say(guess.spokenReason, ToneFor(guess.kind));
+            Say(string.IsNullOrEmpty(assumption) ? guess.spokenReason : guess.spokenReason + " " + assumption,
+                ToneFor(guess.kind));
 
             if (guess.target == null)
             {
@@ -264,14 +269,40 @@ namespace GroundingGame.Companion
                 return guess;
             }
 
-            if (TargetCommitted != null)
+            if (recipient != null)
             {
-                TargetCommitted(guess.target, guess.kind);
+                var missingDetails = new System.Collections.Generic.List<string>();
+                if (string.IsNullOrEmpty(word))
+                {
+                    missingDetails.Add("a taught item word");
+                }
+
+                if (string.IsNullOrEmpty(color))
+                {
+                    missingDetails.Add("a color");
+                }
+
+                if (recipientUnspecified)
+                {
+                    missingDetails.Add("the customer number");
+                }
+
+                if (missingDetails.Count > 0)
+                {
+                    guess.specificityHint = "Next time, try specifying " +
+                        string.Join(", ", missingDetails) + ".";
+                }
             }
 
+            ClearTarget();
             DropCarried();
-            Fsm.Change(new FetchingState(guess, word, Time.time));
+            Fsm.Change(new FetchingState(guess, word, recipient));
             return guess;
+        }
+
+        public void MarkTarget(GuessResult guess)
+        {
+            TargetCommitted?.Invoke(guess.target, guess.kind);
         }
 
         public void ClearTarget()

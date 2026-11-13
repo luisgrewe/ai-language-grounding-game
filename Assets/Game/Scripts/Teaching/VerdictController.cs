@@ -38,17 +38,41 @@ namespace GroundingGame.Teaching
             companion = brain;
         }
 
+        public bool CanCorrectActiveGuess => companion != null && companion.IsBusy &&
+            !string.IsNullOrEmpty(companion.LastFetchWord) && companion.LastGuess?.target != null;
+
         private void Update()
         {
-            if (!HasPending || InputGate.UiCaptured)
+            if (InputGate.UiCaptured)
             {
                 return;
             }
 
             Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            if (keyboard == null)
+            {
+                return;
+            }
+
+            if (HasPending && keyboard.escapeKey.wasPressedThisFrame)
             {
                 Dismiss();
+            }
+            else if (keyboard.rKey.wasPressedThisFrame && companion != null && companion.IsBusy)
+            {
+                string word = companion.LastFetchWord;
+                InteractableObject wrongItem = companion.LastGuess.target;
+                companion.ReturnCarriedHome();
+                companion.ReturnToFollow();
+                if (!string.IsNullOrEmpty(word))
+                {
+                    Begin(word, wrongItem);
+                    companion.Say("Point at the item you meant and press E.");
+                }
+                else
+                {
+                    companion.Say("Guess interrupted. Press T to give another instruction.");
+                }
             }
         }
 
@@ -81,6 +105,11 @@ namespace GroundingGame.Teaching
             string wrongId = WrongItem != null ? WrongItem.ObjectId : null;
 
             TeachReport report = knowledge.Correct(word, wrongId, intended.ObjectId, intended.Descriptor);
+
+            if (report == null)
+            {
+                return;
+            }
 
             if (metrics != null)
             {

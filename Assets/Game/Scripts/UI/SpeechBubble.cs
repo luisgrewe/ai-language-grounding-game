@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using GroundingGame.Companion;
 using TMPro;
 using UnityEngine;
@@ -12,7 +13,7 @@ namespace GroundingGame.UI
     /// </summary>
     public class SpeechBubble : MonoBehaviour
     {
-        [SerializeField] private float holdSeconds = 5f;
+        private const float HoldSeconds = 4f;
         [SerializeField] private float charactersPerSecond = 46f;
         [SerializeField] private float worldHeightOffset = 2.35f;
 
@@ -31,7 +32,8 @@ namespace GroundingGame.UI
         /// <summary>Null for an overlay canvas, which is what screen-point maths expects there.</summary>
         private Camera uiCamera;
 
-        private float hideAt;
+        private readonly Queue<(string text, SpeechTone tone)> pending = new();
+        private float holdRemaining;
         private float revealed;
         private int totalCharacters;
 
@@ -113,6 +115,17 @@ namespace GroundingGame.UI
                 return;
             }
 
+            if (card.gameObject.activeSelf)
+            {
+                pending.Enqueue((text, tone));
+                return;
+            }
+
+            ShowLine(text, tone);
+        }
+
+        private void ShowLine(string text, SpeechTone tone)
+        {
             Color accent = AccentFor(tone);
 
             border.color = accent;
@@ -121,16 +134,19 @@ namespace GroundingGame.UI
             eyebrow.color = accent;
             eyebrow.text = LabelFor(tone);
 
+            card.gameObject.SetActive(true);
+            line.richText = false;
             line.text = text;
+            line.maxVisibleCharacters = int.MaxValue;
+            float width = Mathf.Min(500f, Mathf.Max(80f, ((RectTransform)card.parent).rect.width - 32f));
+            float height = line.GetPreferredValues(text, width - 40f, 0f).y + 40f;
+            card.sizeDelta = new Vector2(width, Mathf.Max(104f, height));
             line.ForceMeshUpdate();
             totalCharacters = line.textInfo.characterCount;
             revealed = 0f;
+            holdRemaining = HoldSeconds;
             line.maxVisibleCharacters = 0;
 
-            // Longer lines linger so a convoluted justification can actually be read.
-            hideAt = Time.time + holdSeconds + totalCharacters / charactersPerSecond;
-
-            card.gameObject.SetActive(true);
             UiTween.PopIn(card, 0.26f, 0.84f);
             UiTween.Fade(group, 0f, 1f, 0.18f);
         }
@@ -174,14 +190,26 @@ namespace GroundingGame.UI
 
             if (revealed < totalCharacters)
             {
-                revealed += Time.deltaTime * charactersPerSecond;
+                revealed += Time.deltaTime * Mathf.Max(1f, charactersPerSecond);
                 line.maxVisibleCharacters = Mathf.Min(totalCharacters, Mathf.FloorToInt(revealed));
             }
 
-            if (Time.time > hideAt)
+            else
             {
-                card.gameObject.SetActive(false);
-                return;
+                holdRemaining -= Time.deltaTime;
+                if (holdRemaining <= 0f)
+                {
+                    if (pending.Count > 0)
+                    {
+                        var next = pending.Dequeue();
+                        ShowLine(next.text, next.tone);
+                    }
+                    else
+                    {
+                        card.gameObject.SetActive(false);
+                        return;
+                    }
+                }
             }
 
             if (anchor == null || viewCamera == null)
@@ -192,14 +220,12 @@ namespace GroundingGame.UI
             Vector3 worldPoint = anchor.position + Vector3.up * worldHeightOffset;
             Vector3 screenPoint = viewCamera.WorldToScreenPoint(worldPoint);
 
-            bool offScreen = screenPoint.z < 0f;
-            if (offScreen)
+            bool behindCamera = screenPoint.z <= 0f;
+            tail.enabled = !behindCamera;
+            if (behindCamera)
             {
-                group.alpha = 0f;
-                return;
+                screenPoint = new Vector3(viewCamera.pixelRect.center.x, viewCamera.pixelRect.height * 0.72f + viewCamera.pixelRect.y);
             }
-
-            group.alpha = 1f;
 
             // Keep the bubble on screen even when the alien wanders to the edge of view. The clamp
             // has to happen in canvas units, not pixels: the two differ by the scaler's factor, and
@@ -223,7 +249,9 @@ namespace GroundingGame.UI
             float clampedX = Mathf.Clamp(local.x, bounds.xMin + halfWidth, bounds.xMax - halfWidth);
             // The top strip belongs to the ledger and the assistant card, so the bubble stops short
             // of it instead of covering the numbers it is talking about.
-            float clampedY = Mathf.Clamp(local.y, bounds.yMin + halfHeight + 80f, bounds.yMax - halfHeight - 230f);
+            float bottom = bounds.yMin + halfHeight + 16f;
+            float top = bounds.yMax - halfHeight - 16f;
+            float clampedY = bottom <= top ? Mathf.Clamp(local.y, bottom, top) : bounds.center.y;
 
             card.anchoredPosition = new Vector2(clampedX, clampedY);
 

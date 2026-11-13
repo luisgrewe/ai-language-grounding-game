@@ -147,6 +147,8 @@ namespace GroundingGame.Core
                 yield break;
             }
 
+            ctx.Instruct.SetInterpreter(new GroundingGame.Language.RuleBasedInterpreter());
+
             yield return CheckNavMesh(ctx);
 
             yield return Teleport(ctx, new Vector3(0f, 0.1f, -6.2f), new Vector3(0f, 0.7f, -2.4f));
@@ -240,12 +242,6 @@ namespace GroundingGame.Core
             yield return PressKey(Key.T);
 
             TextPromptPanel prompt = FindOpenPrompt();
-            if (ctx.Instruct != null && ctx.Instruct.QuickSendEnabled && prompt == null)
-            {
-                Check("T sends the visible customer word without a prompt", ctx.Companion.IsBusy);
-                yield break;
-            }
-
             if (!Check("T opens the instruct prompt", prompt != null))
             {
                 yield break;
@@ -258,7 +254,19 @@ namespace GroundingGame.Core
                 yield break;
             }
 
-            field.text = "fetch the " + TestWord;
+            if (field.gameObject.activeInHierarchy)
+            {
+                field.text = "fetch the " + TestWord;
+            }
+            else
+            {
+                for (int choice = 0; choice < 64 && prompt.SelectedTarget != TestWord; choice++)
+                {
+                    yield return PressKey(Key.Digit1);
+                }
+
+                Check("the taught word is available in the order prompt", prompt.SelectedTarget == TestWord);
+            }
             yield return PressKey(Key.Enter);
 
             Check("instruct prompt closed", !prompt.IsOpen);
@@ -534,7 +542,19 @@ namespace GroundingGame.Core
             }
 
             TMP_InputField orderField = orderPrompt.GetComponentInChildren<TMP_InputField>(true);
-            orderField.text = "fetch the " + word;
+            if (orderField.gameObject.activeInHierarchy)
+            {
+                orderField.text = "fetch the " + word;
+            }
+            else
+            {
+                for (int choice = 0; choice < 64 && orderPrompt.SelectedTarget != word; choice++)
+                {
+                    yield return PressKey(Key.Digit1);
+                }
+
+                Check("the taught order word is selectable", orderPrompt.SelectedTarget == word);
+            }
             yield return PressKey(Key.Enter);
 
             Check("the alien takes the job", ctx.Companion.IsBusy || ctx.Metrics.ordersServed > servedBefore);
@@ -773,7 +793,7 @@ namespace GroundingGame.Core
 
         private static Customer FindWaitingCustomer()
         {
-            Customer[] customers = Object.FindObjectsByType<Customer>(FindObjectsSortMode.None);
+            Customer[] customers = Object.FindObjectsByType<Customer>();
 
             for (int i = 0; i < customers.Length; i++)
             {
@@ -890,7 +910,7 @@ namespace GroundingGame.Core
 
         private static TextPromptPanel FindOpenPrompt()
         {
-            TextPromptPanel[] panels = Object.FindObjectsByType<TextPromptPanel>(FindObjectsSortMode.None);
+            TextPromptPanel[] panels = Object.FindObjectsByType<TextPromptPanel>();
 
             for (int i = 0; i < panels.Length; i++)
             {

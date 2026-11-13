@@ -90,7 +90,7 @@ namespace GroundingGame.EditorTools
         {
             var go = new GameObject(spec.display);
             go.transform.SetParent(parent, false);
-            go.transform.position = position;
+            go.transform.localPosition = position;
             go.layer = interactableLayer;
 
             FitCollider(go, spec);
