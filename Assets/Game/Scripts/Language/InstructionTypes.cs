@@ -26,13 +26,17 @@ namespace GroundingGame.Language
     {
         public GameActionType actionType = GameActionType.None;
         public string targetWord;
+        public bool anyTarget;
+        public string color;
+        public int recipientSlot;
+        public string recipientAssumption;
         public float confidence;
         public string rawText;
         public InterpretFailure failureReason = InterpretFailure.None;
 
         public bool IsActionable
         {
-            get { return actionType != GameActionType.None && !string.IsNullOrEmpty(targetWord); }
+            get { return actionType == GameActionType.Fetch && (anyTarget || !string.IsNullOrEmpty(targetWord)); }
         }
 
         public static ActionProposal Failed(string raw, InterpretFailure reason)

@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Text;
-using GroundingGame.Knowledge;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -21,18 +20,12 @@ namespace GroundingGame.Language
         [SerializeField] private string model = "llama3.2";
         [SerializeField] private float timeoutSeconds = 3f;
 
-        private IInstructionInterpreter fallback = new RuleBasedInterpreter();
-        private KnowledgeBase knowledge;
+        private readonly RuleBasedInterpreter fallback = new RuleBasedInterpreter();
         private bool announcedFallback;
 
         public event Action FellBack;
 
         public string Name { get { return "Ollama:" + model; } }
-
-        public void SetKnowledge(KnowledgeBase knowledgeBase)
-        {
-            knowledge = knowledgeBase;
-        }
 
         public void Interpret(string text, Action<ActionProposal> onComplete)
         {
@@ -57,124 +50,83 @@ namespace GroundingGame.Language
 
                 if (request.result != UnityWebRequest.Result.Success)
                 {
-                    Debug.LogWarning("[OllamaInterpreter] Backend unavailable, falling back to templates: " + request.error);
+                    Debug.LogWarning("[OllamaInterpreter] Backend unavailable, opening structured choices: " + request.error);
                     NoteFallback();
-                    fallback.Interpret(text, onComplete);
+                    ActionProposal draft = fallback.Parse(text);
+                    draft.failureReason = InterpretFailure.BackendUnavailable;
+                    onComplete?.Invoke(draft);
                     yield break;
                 }
 
-                string word = ExtractWord(request.downloadHandler.text);
-
-                if (string.IsNullOrEmpty(word) || word == "UNKNOWN" || (knowledge != null && !knowledge.Knows(word)))
-                {
-                    fallback.Interpret(text, onComplete);
-                    yield break;
-                }
-
-                if (onComplete != null)
-                {
-                    onComplete(new ActionProposal
-                    {
-                        actionType = GameActionType.Fetch,
-                        targetWord = word,
-                        confidence = 0.8f,
-                        rawText = text
-                    });
-                }
+                onComplete?.Invoke(ParseReply(request.downloadHandler.text, text));
             }
         }
 
         private void NoteFallback()
         {
-            if (announcedFallback)
+            if (!announcedFallback)
             {
-                return;
-            }
-
-            announcedFallback = true;
-            if (FellBack != null)
-            {
-                FellBack();
+                announcedFallback = true;
+                FellBack?.Invoke();
             }
         }
 
         private string BuildPrompt(string text)
         {
             var builder = new StringBuilder();
-            builder.Append("You are a market helper. You only understand words you were taught. ");
-            builder.Append("Reply with exactly one line: FETCH:<one taught word> or FETCH:UNKNOWN. ");
-            builder.Append("Taught words:");
-
-            if (knowledge == null || knowledge.Count == 0)
-            {
-                builder.Append(" none.");
-            }
-            else
-            {
-                foreach (VocabularyEntry entry in knowledge.Entries)
-                {
-                    if (entry == null || entry.hypothesis == null)
-                    {
-                        continue;
-                    }
-
-                    builder.Append(" ");
-                    builder.Append(entry.Word);
-                    builder.Append(" (");
-                    builder.Append(entry.hypothesis.Describe());
-                    builder.Append(")");
-                }
-            }
-
-            builder.Append(" Instruction: ");
-            builder.Append(text);
+            builder.AppendLine("Extract the player's delivery instruction. Reply with exactly one line.");
+            builder.AppendLine("Format: FETCH|target word or phrase|color or blank|customer slot number or blank");
+            builder.AppendLine("If the instruction is not a delivery or has no target, reply INVALID.");
+            builder.AppendLine("Keep the player's target term, even if untaught. Only fill color and slot when explicit. Never guess missing fields.");
+            builder.Append("Player instruction: ").Append(text);
             return builder.ToString();
         }
 
-        /// <summary>Pulls the target word out of the model's reply without a JSON dependency.</summary>
-        private static string ExtractWord(string responseJson)
+        [Serializable]
+        private class GenerateReply
         {
-            const string key = "\"response\":\"";
-            int start = responseJson.IndexOf(key, StringComparison.Ordinal);
-            if (start < 0)
+            public string response;
+        }
+
+        private static ActionProposal ParseReply(string json, string text)
+        {
+            GenerateReply reply;
+            try
             {
-                return null;
+                reply = JsonUtility.FromJson<GenerateReply>(json);
+            }
+            catch (ArgumentException)
+            {
+                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
             }
 
-            start += key.Length;
-            int end = responseJson.IndexOf('"', start);
-            if (end < 0)
+            string[] fields = reply?.response?.Trim().Split('|');
+            if (fields == null || fields.Length != 4 || fields[0].Trim() != "FETCH")
             {
-                return null;
+                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
             }
 
-            string body = responseJson.Substring(start, end - start)
-                .Replace("\\n", " ")
-                .Replace("\\\"", "\"")
-                .Trim();
-
-            int marker = body.IndexOf("FETCH:", StringComparison.OrdinalIgnoreCase);
-            if (marker >= 0)
+            string target = fields[1].Trim();
+            string recipient = fields[3].Trim();
+            int slot = 0;
+            if (target.Length == 0 || (recipient.Length > 0 && (!int.TryParse(recipient, out slot) || slot < 1)))
             {
-                body = body.Substring(marker + "FETCH:".Length).Trim();
+                return ActionProposal.Failed(text, InterpretFailure.NoTargetWord);
             }
 
-            string[] parts = body.Split(' ', '\n', '\r', '\t');
-            return parts.Length > 0 ? parts[0].Trim().Trim('.', ',', '!', '"') : null;
+            return new ActionProposal
+            {
+                actionType = GameActionType.Fetch,
+                targetWord = target,
+                color = fields[2].Trim(),
+                recipientSlot = slot,
+                rawText = text
+            };
         }
 
         private static string Escape(string value)
         {
-            if (string.IsNullOrEmpty(value))
-            {
-                return string.Empty;
-            }
-
-            return value
-                .Replace("\\", "\\\\")
-                .Replace("\"", "\\\"")
-                .Replace("\n", "\\n")
-                .Replace("\r", string.Empty);
+            return value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "");
         }
 
         public void Configure(string newEndpoint, string newModel)

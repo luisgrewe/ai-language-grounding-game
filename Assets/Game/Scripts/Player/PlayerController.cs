@@ -26,6 +26,8 @@ namespace GroundingGame.Player
         private InputAction sprintAction;
         private InputAction jumpAction;
 
+        public GroundingGame.Companion.CompanionBrain Companion { get; set; }
+
         private float pitch;
         private float verticalVelocity;
 
@@ -85,6 +87,27 @@ namespace GroundingGame.Player
                 return;
             }
 
+            if (Companion != null &&
+                Companion.Fsm.Current is GroundingGame.Companion.FetchingState fetch &&
+                Companion.LastGuess?.target != null)
+            {
+                Vector3 focus = fetch.IsApproaching
+                    ? Companion.transform.position + Vector3.up
+                    : Companion.LastGuess.target.transform.position;
+                Vector3 direction = focus - cameraPivot.position;
+                Vector3 flat = Vector3.ProjectOnPlane(direction, Vector3.up);
+                if (flat.sqrMagnitude > 0.01f)
+                {
+                    float blend = 1f - Mathf.Exp(-7f * Time.deltaTime);
+                    transform.rotation = Quaternion.Slerp(transform.rotation,
+                        Quaternion.LookRotation(flat), blend);
+                    float targetPitch = -Mathf.Atan2(direction.y, flat.magnitude) * Mathf.Rad2Deg;
+                    pitch = Mathf.Lerp(pitch, Mathf.Clamp(targetPitch, minPitch, maxPitch), blend);
+                    cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+                    return;
+                }
+            }
+
             Vector2 look = lookAction.ReadValue<Vector2>();
 
             transform.Rotate(Vector3.up, look.x * lookSensitivity, Space.World);
@@ -95,7 +118,22 @@ namespace GroundingGame.Player
 
         private void ApplyMovement(bool uiCaptured)
         {
-            Vector2 input = uiCaptured || moveAction == null ? Vector2.zero : moveAction.ReadValue<Vector2>();
+            Vector2 input = Vector2.zero;
+            if (!uiCaptured)
+            {
+                input = moveAction != null ? moveAction.ReadValue<Vector2>() : Vector2.zero;
+                Keyboard keyboard = Keyboard.current;
+                if (input == Vector2.zero && keyboard != null)
+                {
+                    bool left = keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed;
+                    bool right = keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed;
+                    bool forward = keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed;
+                    bool backward = keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed;
+                    input = Vector2.ClampMagnitude(new Vector2(
+                        (right ? 1 : 0) - (left ? 1 : 0),
+                        (forward ? 1 : 0) - (backward ? 1 : 0)), 1f);
+                }
+            }
 
             bool sprinting = !uiCaptured && sprintAction != null && sprintAction.IsPressed();
             float speed = sprinting ? sprintSpeed : walkSpeed;

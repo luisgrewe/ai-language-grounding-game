@@ -3,6 +3,8 @@ using GroundingGame.Companion;
 using GroundingGame.Core;
 using GroundingGame.Knowledge;
 using GroundingGame.Language;
+using GroundingGame.Stall;
+using GroundingGame.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -15,18 +17,15 @@ namespace GroundingGame.Teaching
     /// </summary>
     public class InstructionController : MonoBehaviour
     {
-        private KnowledgeBase knowledge;
+        private int requestVersion;
+
+        public StallController Stall { get; set; }
+        public event Action<ActionProposal> StructuredInputRequested;
         private SessionMetrics metrics;
         private CompanionBrain companion;
         private IInstructionInterpreter interpreter;
 
         public IInstructionInterpreter Interpreter { get { return interpreter; } }
-
-        /// <summary>Lets the first shift turn the customer's visible word into a one-key order.</summary>
-        public bool QuickSendEnabled { get; set; }
-
-        /// <summary>Supplies the word currently requested at the counter.</summary>
-        public Func<string> QuickWordProvider { get; set; }
 
         /// <summary>Raised when the player opens the instruct prompt.</summary>
         public event Action InstructPromptRequested;
@@ -44,7 +43,6 @@ namespace GroundingGame.Teaching
             CompanionBrain brain,
             IInstructionInterpreter instructionInterpreter)
         {
-            knowledge = knowledgeBase;
             metrics = sessionMetrics;
             companion = brain;
             interpreter = instructionInterpreter;
@@ -65,20 +63,13 @@ namespace GroundingGame.Teaching
 
             if (keyboard.tKey.wasPressedThisFrame)
             {
-                string quickWord = QuickWordProvider != null ? QuickWordProvider() : null;
-                if (QuickSendEnabled && !string.IsNullOrEmpty(quickWord))
-                {
-                    SubmitInstruction("fetch the " + quickWord);
-                }
-                else
-                {
-                    OpenPrompt();
-                }
+                OpenPrompt();
             }
         }
 
         public void OpenPrompt()
         {
+            requestVersion++;
             if (companion != null)
             {
                 companion.EnterListening();
@@ -103,10 +94,24 @@ namespace GroundingGame.Teaching
                 return;
             }
 
-            interpreter.Interpret(text, OnInterpreted);
+            int version = ++requestVersion;
+            interpreter.Interpret(text, proposal =>
+            {
+                if (version == requestVersion && isActiveAndEnabled)
+                {
+                    if (proposal != null && proposal.failureReason == InterpretFailure.BackendUnavailable)
+                    {
+                        SetInterpreter(new RuleBasedInterpreter());
+                        StructuredInputRequested?.Invoke(proposal);
+                        return;
+                    }
+
+                    SubmitProposal(proposal);
+                }
+            });
         }
 
-        private void OnInterpreted(ActionProposal proposal)
+        public void SubmitProposal(ActionProposal proposal)
         {
             if (proposal == null || !proposal.IsActionable)
             {
@@ -116,12 +121,58 @@ namespace GroundingGame.Teaching
                 return;
             }
 
+            if (!string.IsNullOrEmpty(proposal.color) &&
+                (!Enum.TryParse(proposal.color, true, out ColorTag color) ||
+                 !string.Equals(color.ToString(), proposal.color, StringComparison.OrdinalIgnoreCase) ||
+                 color == ColorTag.None))
+            {
+                Reject("I don't recognize that color. Try again with a shelf color.");
+                return;
+            }
+
+            Customer recipient = null;
+            if (Stall != null)
+            {
+                if (proposal.recipientSlot != 0)
+                {
+                    recipient = Stall.WaitingInSlot(proposal.recipientSlot);
+                    if (recipient == null)
+                    {
+                        Reject("Nobody is waiting in that slot. Choose another recipient.");
+                        return;
+                    }
+                }
+                else
+                {
+                    recipient = Stall.FindWaiting();
+                    int waitingCount = 0;
+                    for (int slot = 1; slot <= Stall.RecipientSlotCount; slot++)
+                    {
+                        if (Stall.WaitingInSlot(slot) != null)
+                        {
+                            waitingCount++;
+                        }
+                    }
+
+                    if (waitingCount > 1)
+                    {
+                        proposal.recipientAssumption = "You didn't say who. I'll serve the customer closest to leaving.";
+                    }
+                }
+
+                if (recipient == null)
+                {
+                    Reject("Nobody is waiting for a delivery yet.");
+                    return;
+                }
+            }
+
             if (metrics != null)
             {
                 metrics.instructionsIssued++;
             }
 
-            if (companion.Mischief != null)
+            if (companion.Mischief != null && !proposal.anyTarget)
             {
                 companion.Mischief.NoteWord(proposal.targetWord);
             }
@@ -131,16 +182,26 @@ namespace GroundingGame.Teaching
                 InstructionIssued(proposal);
             }
 
-            companion.BeginFetch(proposal.targetWord);
+            companion.BeginFetch(proposal.targetWord, proposal.color, recipient,
+                proposal.recipientAssumption, proposal.recipientSlot == 0);
+        }
+
+        private void Reject(string message)
+        {
+            companion.Say(message);
+            companion.ReturnToFollow();
+            RaiseNotice(message);
         }
 
         public void SetInterpreter(IInstructionInterpreter instructionInterpreter)
         {
+            requestVersion++;
             interpreter = instructionInterpreter;
         }
 
         public void CancelPrompt()
         {
+            requestVersion++;
             if (companion != null)
             {
                 companion.ReturnToFollow();

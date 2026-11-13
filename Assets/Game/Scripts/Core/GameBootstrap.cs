@@ -115,6 +115,7 @@ namespace GroundingGame.Core
 
             companion.Initialize(knowledge, metrics, profile.knowledgeSeed);
             companion.PlayerTarget = playerRig.transform;
+            playerRig.Companion = companion;
             companion.DeliveryPoint = stall.CounterPoint;
 
             stall.Initialize(knowledge, metrics, companion, consequences, profile, saveSystem);
@@ -122,7 +123,7 @@ namespace GroundingGame.Core
             teach.Initialize(knowledge, companion);
             verdict.Initialize(knowledge, metrics, companion);
             instruct.Initialize(knowledge, metrics, companion, ResolveInterpreter());
-            instruct.QuickWordProvider = WaitingWord;
+            instruct.Stall = stall;
 
             carry.DeliveryHandler = stall.TryPlayerDelivery;
             carry.CounterPoint = stall.CounterPoint;
@@ -180,6 +181,7 @@ namespace GroundingGame.Core
 
             teach.TeachPromptRequested += OpenTeachPrompt;
             instruct.InstructPromptRequested += OpenInstructPrompt;
+            instruct.StructuredInputRequested += OpenStructuredPrompt;
 
             stall.ShiftEnded += debrief.Show;
             stall.ShiftStarted += OnShiftStarted;
@@ -324,14 +326,65 @@ namespace GroundingGame.Core
         {
             string word = WaitingWord();
             instruct.HintWord = word;
+            if (!(instruct.Interpreter is OllamaInterpreter))
+            {
+                OpenStructuredPrompt(new ActionProposal { targetWord = word });
+                return;
+            }
             string placeholder = string.IsNullOrEmpty(word) ? "fetch the ..." : "fetch the " + word;
             instructPrompt.Open(
                 "give an order",
-                "What should it fetch?",
+                "What should it deliver?",
                 BuildInstructSubtitle(word),
                 placeholder,
                 UiTheme.Amber,
                 instruct.SubmitInstruction,
+                instruct.CancelPrompt,
+                () => OpenStructuredPrompt(new ActionProposal { targetWord = word }));
+        }
+
+        private void OpenStructuredPrompt(ActionProposal draft)
+        {
+            var targets = new List<string>(ctx.Knowledge.Words);
+            targets.Sort(System.StringComparer.OrdinalIgnoreCase);
+            targets.Insert(0, "ANY");
+
+            var availableColors = new SortedSet<string>();
+            foreach (var item in WorldRegistry.Fetchable())
+            {
+                if (item.Descriptor != null && item.Descriptor.color != ColorTag.None)
+                {
+                    availableColors.Add(item.Descriptor.color.ToString().ToUpperInvariant());
+                }
+            }
+
+            var colors = new List<string> { "ANY" };
+            colors.AddRange(availableColors);
+
+            var recipients = new List<string> { "ANY" };
+            var slots = new List<int> { 0 };
+            for (int slot = 1; slot <= stall.RecipientSlotCount; slot++)
+            {
+                if (stall.WaitingInSlot(slot) == null) continue;
+                recipients.Add("Customer " + slot);
+                slots.Add(slot);
+            }
+
+            int targetIndex = targets.IndexOf(ConceptMatcher.Normalize(draft.targetWord));
+            int colorIndex = colors.FindIndex(color =>
+                string.Equals(color, draft.color, System.StringComparison.OrdinalIgnoreCase));
+            int slotIndex = slots.IndexOf(draft.recipientSlot);
+            instructPrompt.OpenChoices("Fetch an item and deliver it. Add details to narrow the choice.",
+                new[] { targets.ToArray(), colors.ToArray(), recipients.ToArray() },
+                new[] { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) },
+                indices => instruct.SubmitProposal(new ActionProposal
+                {
+                    actionType = GameActionType.Fetch,
+                    targetWord = indices[0] == 0 ? null : targets[indices[0]],
+                    anyTarget = indices[0] == 0,
+                    color = indices[1] == 0 ? null : colors[indices[1]],
+                    recipientSlot = slots[indices[2]]
+                }),
                 instruct.CancelPrompt);
         }
 
@@ -339,7 +392,7 @@ namespace GroundingGame.Core
         {
             if (!string.IsNullOrEmpty(word))
             {
-                return "The customer asked for \"" + word + "\". Type: fetch the " + word;
+                return "The customer asked for \"" + word + "\". Include a color or customer number when it matters.";
             }
 
             if (ctx == null || ctx.Knowledge.Count == 0)
@@ -392,9 +445,7 @@ namespace GroundingGame.Core
 
         private void OnShiftStarted(ShiftDefinition shift)
         {
-            instruct.QuickSendEnabled = shift != null && shift.shiftNumber <= 2;
-
-            if (shift == null || shift.shiftNumber < 3 || !useLocalLlm)
+            if (!useLocalLlm)
             {
                 instruct.SetInterpreter(new RuleBasedInterpreter());
                 return;
@@ -407,7 +458,6 @@ namespace GroundingGame.Core
             }
 
             ollama.Configure("http://localhost:11434/api/generate", ollamaModel);
-            ollama.SetKnowledge(ctx.Knowledge);
             if (!hearingHooked)
             {
                 ollama.FellBack += OnSimpleHearing;

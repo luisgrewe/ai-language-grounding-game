@@ -195,10 +195,20 @@ namespace GroundingGame.UI
                 return;
             }
 
+            if (ctx.Companion?.Fsm.Current is GroundingGame.Companion.FetchingState fetch &&
+                fetch.ReviewFraction > 0f)
+            {
+                key = "R";
+                action = "Interrupt the guess";
+                detail = "Check the marked item before the alien moves.";
+                return;
+            }
+
             if (ctx.Companion != null && ctx.Companion.IsBusy)
             {
                 key = string.Empty;
-                action = "Watch what it grabs";
+                action = ctx.Companion.Fsm.Current is GroundingGame.Companion.FetchingState approach &&
+                    approach.IsApproaching ? "Watch which stand it approaches" : "Watch what it grabs";
                 string reason = ctx.Companion.LastGuess != null ? ctx.Companion.LastGuess.spokenReason : null;
                 detail = string.IsNullOrEmpty(reason) ? "See which object it thinks the word means." : reason;
                 return;
@@ -238,24 +248,10 @@ namespace GroundingGame.UI
             }
 
             key = "T";
-            action = ctx.Instruct != null && ctx.Instruct.QuickSendEnabled
-                ? "Send \"" + word + "\""
-                : "fetch the " + word;
-            detail = ctx.Instruct != null && ctx.Instruct.QuickSendEnabled
-                ? FeatureLesson(word)
-                    ? (awaitingRetry
-                        ? "Reference: the " + FeatureAnchorName(word) + ". Press T to retry with the sharper meaning."
-                        : "Reference: the " + FeatureAnchorName(word) + ". Press T to test the feature.")
-                    : (awaitingRetry
-                        ? "Press T. No typing: the customer's word is the whole experiment."
-                        : "Press T to let your assistant act on the word they used.")
-                : FeatureLesson(word)
-                    ? (awaitingRetry
-                        ? "Reference: the " + FeatureAnchorName(word) + ". Send the feature again or pick it up."
-                        : "Reference: the " + FeatureAnchorName(word) + ". Send the feature or pick it up.")
-                    : (awaitingRetry
-                        ? "Press T and send \"" + word + "\" again. The meaning is sharper now."
-                        : "Press T and type fetch the " + word + ". Or pick it up and left click to give it.");
+            action = "Send \"" + word + "\"";
+            detail = awaitingRetry
+                ? "Press T and retry with the corrected meaning."
+                : "Press T to choose a target, color and customer.";
         }
 
         private bool FeatureLesson(string word)

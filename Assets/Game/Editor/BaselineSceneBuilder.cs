@@ -510,22 +510,25 @@ namespace GroundingGame.EditorTools
                 int row = i / perRow;
                 int column = i % perRow;
 
-                float x = -5.5f + column * 2.2f;
-                float z = -2f - row * 1.9f;
+                float x = -6.5f + column * 2.6f;
+                float z = -2f - row * 2.5f;
+                var display = new GameObject("Display_" + specs[i].id).transform;
+                display.SetParent(root, false);
+                display.localPosition = new Vector3(x, 0f, z);
 
                 // Plinths share the interactable layer so they are excluded from the walkable
                 // surface, letting the alien path straight up to whatever it is fetching.
                 PrefabFactory.Primitive(
                     PrimitiveType.Cube,
                     "Plinth_" + specs[i].id,
-                    root,
-                    new Vector3(x, 0.3f, z),
+                    display,
+                    new Vector3(0f, 0.3f, 0f),
                     new Vector3(1.1f, 0.6f, 1.1f),
                     plinth,
                     interactableLayer);
 
                 float height = 0.6f + specs[i].scale.y * 0.5f + 0.06f;
-                PrefabFactory.StockItem(specs[i], root, new Vector3(x, height, z), interactableLayer);
+                PrefabFactory.StockItem(specs[i], display, new Vector3(0f, height, 0f), interactableLayer);
             }
         }
 

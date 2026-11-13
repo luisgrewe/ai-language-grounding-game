@@ -3,7 +3,6 @@ using System.Text;
 using GroundingGame.Companion;
 using GroundingGame.Core;
 using GroundingGame.Knowledge;
-using GroundingGame.Knowledge;
 using GroundingGame.Stall;
 using GroundingGame.Teaching;
 using GroundingGame.World;
@@ -56,6 +55,8 @@ namespace GroundingGame.UI
 
         // The alien's mind
         private TextMeshProUGUI stateChipLabel;
+        private UnityEngine.UI.Image guessCountdown;
+        private RectTransform guessOverlay;
         private Image stateChip;
         private TextMeshProUGUI vocabLabel;
         private Image claimsBar;
@@ -106,6 +107,7 @@ namespace GroundingGame.UI
             WantBoard wants = gameObject.AddComponent<WantBoard>();
             wants.Build(transform);
             this.wants = wants;
+            BuildGuessOverlay();
         }
 
         public void Initialize(GameContext context, Camera camera)
@@ -382,6 +384,28 @@ namespace GroundingGame.UI
             callout.gameObject.SetActive(false);
         }
 
+        private void BuildGuessOverlay()
+        {
+            guessOverlay = UiFactory.Card(transform, "GuessReview", UiTheme.RadiusLarge,
+                UiTheme.GlassDeep, UiTheme.Amber, UiTheme.Amber.Translucent(0.45f), 28f);
+            Vector2 center = Vector2.one * 0.5f;
+            UiFactory.Place(guessOverlay, center, center, new Vector2(-250f, -50f), new Vector2(250f, 50f));
+
+            var hint = UiFactory.Label(guessOverlay, "Hint", "Press R to interrupt the guess",
+                UiTheme.SizeHeading, TextAlignmentOptions.Center, UiTheme.Ink, FontStyles.Bold);
+            UiFactory.Place(hint.rectTransform, Vector2.zero, Vector2.one,
+                new Vector2(24f, 32f), new Vector2(-24f, -12f));
+
+            guessCountdown = UiFactory.Bar(guessOverlay, "Countdown", UiTheme.Amber, 6);
+            UiFactory.Place((RectTransform)guessCountdown.transform.parent,
+                Vector2.zero, Vector2.right, new Vector2(24f, 17f), new Vector2(-24f, 27f));
+
+            var group = UiFactory.Group(guessOverlay.gameObject);
+            group.blocksRaycasts = false;
+            group.interactable = false;
+            guessOverlay.gameObject.SetActive(false);
+        }
+
         // --- Live updates --------------------------------------------------
 
         private void Update()
@@ -394,6 +418,17 @@ namespace GroundingGame.UI
             UpdateReticle();
             UpdateLedger();
             UpdateMind();
+            float review = ctx.Companion.Fsm.Current is FetchingState fetch ? fetch.ReviewFraction : 0f;
+            bool showReview = review > 0f && !InputGate.UiCaptured;
+            if (guessOverlay.gameObject.activeSelf != showReview)
+            {
+                guessOverlay.gameObject.SetActive(showReview);
+                if (showReview)
+                {
+                    guessOverlay.SetAsLastSibling();
+                }
+            }
+            guessCountdown.fillAmount = review;
             UpdateTickets();
             UpdateToasts();
             FadeFlash();
@@ -435,7 +470,9 @@ namespace GroundingGame.UI
                 : "E  ·  teach a word for this";
             promptLabel.color = correcting ? UiTheme.Pink : UiTheme.Ink;
 
-            beliefLabel.text = DescribeBeliefs(hovered);
+            ColorTag color = hovered.Descriptor != null ? hovered.Descriptor.color : ColorTag.None;
+            string colorLabel = color == ColorTag.None ? "No color tag" : color.ToString();
+            beliefLabel.text = colorLabel + "  ·  " + DescribeBeliefs(hovered);
         }
 
         /// <summary>
@@ -535,7 +572,9 @@ namespace GroundingGame.UI
 
         private void SetStateChip(string state)
         {
-            stateChipLabel.text = state.ToUpperInvariant();
+            bool canCorrect = (state == "Fetching" || state == "Delivering") &&
+                ctx.Verdict != null && ctx.Verdict.CanCorrectActiveGuess;
+            stateChipLabel.text = canCorrect ? "R  ·  CORRECT GUESS" : state.ToUpperInvariant();
 
             Color color;
             switch (state)

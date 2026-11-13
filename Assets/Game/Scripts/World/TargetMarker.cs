@@ -82,7 +82,7 @@ namespace GroundingGame.World
             }
 
             target = subject.transform;
-            tint = TintFor(kind);
+            tint = new Color(0.3f, 1f, 0.55f);
             SetVisible(true);
             transform.position = subject.ApproachPosition + Vector3.up * 0.06f;
         }
@@ -100,23 +100,6 @@ namespace GroundingGame.World
             if (ring != null)
             {
                 ring.gameObject.SetActive(value);
-            }
-        }
-
-        private static Color TintFor(GuessKind kind)
-        {
-            switch (kind)
-            {
-                case GuessKind.ExactMapping:
-                    return new Color(0.3f, 1f, 0.55f);
-                case GuessKind.Overgeneralized:
-                    return new Color(1f, 0.72f, 0.2f);
-                case GuessKind.PhoneticNeighbour:
-                    return new Color(1f, 0.37f, 0.64f);
-                case GuessKind.Salience:
-                    return new Color(0.95f, 0.3f, 0.3f);
-                default:
-                    return new Color(0.35f, 0.9f, 1f);
             }
         }
 
@@ -140,7 +123,7 @@ namespace GroundingGame.World
             ring.Rotate(Vector3.up, spinSpeed * Time.deltaTime, Space.Self);
 
             float pulse = 1.6f + Mathf.Sin(Time.time * 7f) * 0.7f;
-            Color emission = tint * pulse;
+            Color emission = Color.Lerp(tint, Color.white, 0.35f + Mathf.Sin(Time.time * 7f) * 0.25f) * pulse;
 
             for (int i = 0; i < shards.Length; i++)
             {

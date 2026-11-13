@@ -17,7 +17,7 @@ namespace GroundingGame.Companion
     /// <summary>
     /// Idle behaviour. An assistant you are meant to grow attached to cannot stand perfectly still
     /// between orders, so it wanders off to poke the stock, gets captured by shiny things, and
-    /// repeats your own words back at you slightly wrong.
+    /// plays with the sounds of words it has heard.
     /// </summary>
     public class MischiefDriver : MonoBehaviour
     {
@@ -123,10 +123,12 @@ namespace GroundingGame.Companion
 
         private Antic MimicWord()
         {
+            string displayWord = char.ToUpperInvariant(lastHeardWord[0]) + lastHeardWord.Substring(1);
+            string stretchedWord = StretchVowel(displayWord);
             return new Antic
             {
                 hasDestination = false,
-                line = string.Format("\"{0}\"... \"{1}\"... these are both words now.", lastHeardWord, Garble(lastHeardWord)),
+                line = string.Format("{0}, {1}. That\'s fun to say.", displayWord, stretchedWord),
                 duration = Random.Range(2.5f, 4f)
             };
         }
@@ -193,19 +195,28 @@ namespace GroundingGame.Companion
             return false;
         }
 
-        private static string Garble(string word)
+        private static string StretchVowel(string word)
         {
-            if (string.IsNullOrEmpty(word) || word.Length < 3)
+            const string vowels = "aeiou";
+            bool heardConsonant = false;
+
+            for (int i = 0; i < word.Length; i++)
             {
-                return word + "a";
+                char letter = char.ToLowerInvariant(word[i]);
+                if (vowels.IndexOf(letter) >= 0)
+                {
+                    if (heardConsonant)
+                    {
+                        return word.Insert(i + 1, new string(word[i], 2));
+                    }
+                }
+                else if (letter >= 'a' && letter <= 'z')
+                {
+                    heardConsonant = true;
+                }
             }
 
-            char[] letters = word.ToCharArray();
-            int i = Random.Range(1, letters.Length - 1);
-            char swap = letters[i];
-            letters[i] = letters[i - 1];
-            letters[i - 1] = swap;
-            return new string(letters);
+            return word;
         }
     }
 }

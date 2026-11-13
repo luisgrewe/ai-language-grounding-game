@@ -17,6 +17,7 @@ namespace GroundingGame.UI
         private class Slot
         {
             public Customer customer;
+            public TextMeshProUGUI heading;
             public RectTransform card;
             public TextMeshProUGUI word;
             public TextMeshProUGUI hint;
@@ -81,8 +82,9 @@ namespace GroundingGame.UI
             slot.border = slot.card.Find("Border").GetComponent<Image>();
             slot.glow = slot.card.Find("Glow").GetComponent<Image>();
 
+            slot.heading = UiFactory.Eyebrow(slot.card, "Eyebrow", "customer wants", UiTheme.Amber);
             UiFactory.Place(
-                UiFactory.Eyebrow(slot.card, "Eyebrow", "customer wants", UiTheme.Amber).rectTransform,
+                slot.heading.rectTransform,
                 new Vector2(0f, 1f),
                 new Vector2(1f, 1f),
                 new Vector2(18f, -28f),
@@ -106,7 +108,7 @@ namespace GroundingGame.UI
                 UiTheme.Amber.Translucent(0.4f),
                 16f);
 
-            slot.plate.sizeDelta = new Vector2(168f, 52f);
+            slot.plate.sizeDelta = new Vector2(168f, 66f);
             slot.plateBorder = slot.plate.Find("Border").GetComponent<Image>();
             slot.plateWord = UiFactory.Label(slot.plate, "Word", string.Empty, UiTheme.SizeHeading, TextAlignmentOptions.Center, UiTheme.Ink, FontStyles.Bold, 0f, false);
             UiFactory.Stretch(slot.plateWord.rectTransform);
@@ -191,6 +193,9 @@ namespace GroundingGame.UI
             Color accent = ready ? UiTheme.Green : UiTheme.Amber;
             float pulse = ready ? 0.45f + 0.55f * Mathf.Sin(Time.unscaledTime * 5f) : 1f;
 
+            int number = ctx.Stall.SlotNumberFor(customer);
+            string customerLabel = number > 0 ? "Customer " + number : "Customer";
+            slot.heading.text = customerLabel + " wants";
             slot.word.text = word;
             slot.word.color = ready ? Color.Lerp(UiTheme.Green, Color.white, pulse) : UiTheme.Ink;
             slot.hint.text = ready ? "Left click to give" : customer.SpokenRequest;
@@ -200,7 +205,7 @@ namespace GroundingGame.UI
             slot.patience.fillAmount = customer.PatienceFraction;
             slot.patience.color = ready ? UiTheme.Green : UiTheme.Gauge(customer.PatienceFraction);
 
-            slot.plateWord.text = word;
+            slot.plateWord.text = customerLabel + "\n" + word;
             slot.plateWord.color = slot.word.color;
             slot.plateBorder.color = accent;
             PlacePlate(slot, customer);

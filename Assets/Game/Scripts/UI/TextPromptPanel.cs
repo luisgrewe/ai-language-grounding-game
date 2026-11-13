@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using GroundingGame.Core;
 using TMPro;
 using UnityEngine;
@@ -26,7 +27,13 @@ namespace GroundingGame.UI
 
         private Action<string> onConfirm;
         private Action onCancel;
+        private Action onSwitchToChoices;
         private bool open;
+        private RectTransform choices;
+        private readonly List<Action> cycleChoice = new List<Action>();
+        private Action onStructuredConfirm;
+
+        public string SelectedTarget { get; private set; }
 
         public bool IsOpen { get { return open; } }
 
@@ -91,10 +98,12 @@ namespace GroundingGame.UI
             string placeholder,
             Color accent,
             Action<string> confirm,
-            Action cancel)
+            Action cancel,
+            Action switchToChoices = null)
         {
             onConfirm = confirm;
             onCancel = cancel;
+            onSwitchToChoices = switchToChoices;
 
             eyebrowLabel.text = eyebrow.ToUpperInvariant();
             eyebrowLabel.color = accent;
@@ -103,7 +112,9 @@ namespace GroundingGame.UI
 
             titleLabel.text = title;
             subtitleLabel.text = subtitle;
-            hintLabel.text = "ENTER  confirm        ESC  cancel";
+            hintLabel.text = switchToChoices == null
+                ? "ENTER  confirm        ESC  cancel"
+                : "ENTER  send        F2  use choices        ESC  cancel";
 
             if (field.placeholder != null)
             {
@@ -131,6 +142,47 @@ namespace GroundingGame.UI
             field.Select();
         }
 
+        public void OpenChoices(string subtitle, string[][] options, int[] indices, Action<int[]> confirm, Action cancel)
+        {
+            Open("give an order", "Build an instruction", subtitle, "", UiTheme.Amber, null, cancel);
+            field.DeactivateInputField();
+            field.gameObject.SetActive(false);
+            hintLabel.text = "1–3  change choices        ENTER  send        ESC  cancel";
+
+            if (choices == null)
+            {
+                var container = new GameObject("Instruction choices", typeof(RectTransform));
+                choices = container.GetComponent<RectTransform>();
+                choices.SetParent(card, false);
+                UiFactory.Place(choices, new Vector2(0f, 0f), new Vector2(1f, 0f),
+                    new Vector2(32f, 58f), new Vector2(-32f, 118f));
+            }
+
+            choices.gameObject.SetActive(true);
+            SelectedTarget = options[0][indices[0]];
+            for (int i = 0; i < options.Length; i++)
+            {
+                int row = i;
+                var button = UiFactory.Button(choices, "Choice " + (i + 1), options[i][indices[i]],
+                    UiTheme.Glass, UiTheme.Amber, UiTheme.Ink);
+                UiFactory.Place((RectTransform)button.transform,
+                    new Vector2((float)i / options.Length, 0f),
+                    new Vector2((float)(i + 1) / options.Length, 1f),
+                    new Vector2(3f, 0f), new Vector2(-3f, 0f));
+                var label = button.GetComponentInChildren<TextMeshProUGUI>();
+                Action cycle = () =>
+                {
+                    indices[row] = (indices[row] + 1) % options[row].Length;
+                    label.text = options[row][indices[row]];
+                    if (row == 0) SelectedTarget = label.text;
+                };
+                cycleChoice.Add(cycle);
+                button.onClick.AddListener(() => cycle());
+            }
+
+            onStructuredConfirm = () => confirm(indices);
+        }
+
         private void Update()
         {
             if (!open)
@@ -150,6 +202,21 @@ namespace GroundingGame.UI
                 return;
             }
 
+            if (onSwitchToChoices != null && keyboard.f2Key.wasPressedThisFrame)
+            {
+                Action switchMode = onSwitchToChoices;
+                CloseImmediate(true);
+                switchMode();
+                return;
+            }
+
+            if (cycleChoice.Count == 3)
+            {
+                if (keyboard.digit1Key.wasPressedThisFrame) cycleChoice[0]();
+                if (keyboard.digit2Key.wasPressedThisFrame) cycleChoice[1]();
+                if (keyboard.digit3Key.wasPressedThisFrame) cycleChoice[2]();
+            }
+
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
             {
                 Confirm();
@@ -158,6 +225,14 @@ namespace GroundingGame.UI
 
         private void Confirm()
         {
+            if (onStructuredConfirm != null)
+            {
+                Action confirm = onStructuredConfirm;
+                CloseImmediate(true);
+                confirm();
+                return;
+            }
+
             string value = field.text;
 
             if (string.IsNullOrWhiteSpace(value))
@@ -198,8 +273,24 @@ namespace GroundingGame.UI
                 field.DeactivateInputField();
             }
 
+            if (choices != null)
+            {
+                choices.gameObject.SetActive(false);
+                foreach (Transform child in choices)
+                {
+                    child.gameObject.SetActive(false);
+                    Destroy(child.gameObject);
+                }
+
+                field.gameObject.SetActive(true);
+            }
+
+            cycleChoice.Clear();
+            SelectedTarget = null;
+            onStructuredConfirm = null;
             onConfirm = null;
             onCancel = null;
+            onSwitchToChoices = null;
 
             if (open && releaseGate)
             {

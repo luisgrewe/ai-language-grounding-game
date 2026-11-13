@@ -32,6 +32,7 @@ namespace GroundingGame.Companion
         public float baseConfidence;
         public string resolvedViaWord;
         public int matchingCandidates;
+        public string specificityHint;
 
         public bool IsGrounded
         {
@@ -55,10 +56,16 @@ namespace GroundingGame.Companion
             random = seed == 0 ? new System.Random() : new System.Random(seed);
         }
 
-        public GuessResult Resolve(string rawWord, Vector3 fromPosition)
+        public GuessResult Resolve(string rawWord, Vector3 fromPosition, string color = null)
         {
             string word = ConceptMatcher.Normalize(rawWord);
             List<InteractableObject> available = WorldRegistry.Fetchable();
+
+            if (!string.IsNullOrEmpty(color))
+            {
+                available.RemoveAll(item => item.Descriptor == null ||
+                    !string.Equals(item.Descriptor.color.ToString(), color, StringComparison.OrdinalIgnoreCase));
+            }
 
             if (available.Count == 0)
             {
@@ -68,6 +75,18 @@ namespace GroundingGame.Companion
                     kind = GuessKind.MappingUnavailable,
                     spokenReason = "There is nothing left on the shelves!",
                     baseConfidence = 0f
+                };
+            }
+
+            if (string.IsNullOrEmpty(word))
+            {
+                return new GuessResult
+                {
+                    target = PickMostAppealing(available, fromPosition),
+                    kind = available.Count == 1 ? GuessKind.ExactMapping : GuessKind.Salience,
+                    spokenReason = "You left the item open, so I chose one from the shelf.",
+                    baseConfidence = 0.4f,
+                    matchingCandidates = available.Count
                 };
             }
 
