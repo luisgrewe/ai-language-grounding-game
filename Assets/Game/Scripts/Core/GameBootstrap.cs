@@ -363,9 +363,18 @@ namespace GroundingGame.Core
 
             var recipients = new List<string> { "ANY" };
             var slots = new List<int> { 0 };
+            int waitingCount = 0;
+            int firstWaitingSlot = 0;
             for (int slot = 1; slot <= stall.RecipientSlotCount; slot++)
             {
                 if (stall.WaitingInSlot(slot) == null) continue;
+
+                waitingCount++;
+                if (firstWaitingSlot == 0)
+                {
+                    firstWaitingSlot = slot;
+                }
+
                 recipients.Add("Customer " + slot);
                 slots.Add(slot);
             }
@@ -373,7 +382,8 @@ namespace GroundingGame.Core
             int targetIndex = targets.IndexOf(ConceptMatcher.Normalize(draft.targetWord));
             int colorIndex = colors.FindIndex(color =>
                 string.Equals(color, draft.color, System.StringComparison.OrdinalIgnoreCase));
-            int slotIndex = slots.IndexOf(draft.recipientSlot);
+            int defaultRecipientSlot = waitingCount == 1 ? firstWaitingSlot : draft.recipientSlot;
+            int slotIndex = slots.IndexOf(defaultRecipientSlot);
             instructPrompt.OpenChoices("Fetch an item and deliver it. Add details to narrow the choice.",
                 new[] { targets.ToArray(), colors.ToArray(), recipients.ToArray() },
                 new[] { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) },
