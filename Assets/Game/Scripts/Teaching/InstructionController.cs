@@ -70,6 +70,23 @@ namespace GroundingGame.Teaching
         public void OpenPrompt()
         {
             requestVersion++;
+
+            if (Stall == null || Stall.FindWaiting() == null)
+            {
+                if (companion != null)
+                {
+                    companion.Say("Wait until a customer reaches the counter.");
+                    companion.ReturnToFollow();
+                }
+
+                if (Notice != null)
+                {
+                    Notice("No customer is ready for a delivery yet.");
+                }
+
+                return;
+            }
+
             if (companion != null)
             {
                 companion.EnterListening();
