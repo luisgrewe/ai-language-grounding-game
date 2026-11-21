@@ -17,8 +17,8 @@ namespace GroundingGame.Language
     public class OllamaInterpreter : MonoBehaviour, IInstructionInterpreter
     {
         [SerializeField] private string endpoint = "http://localhost:11434/api/generate";
-        [SerializeField] private string model = "llama3.2";
-        [SerializeField] private float timeoutSeconds = 3f;
+        [SerializeField] private string model = "deepseek-r1:14b";
+        [SerializeField] private float timeoutSeconds = 90f;
 
         private readonly RuleBasedInterpreter fallback = new RuleBasedInterpreter();
         private bool announcedFallback;
@@ -76,6 +76,7 @@ namespace GroundingGame.Language
             var builder = new StringBuilder();
             builder.AppendLine("Extract the player's delivery instruction. Reply with exactly one line.");
             builder.AppendLine("Format: FETCH|target word or phrase|color or blank|customer slot number or blank");
+            builder.AppendLine("The target is the object name or taught word, not a color. Put a separately stated color in the color field.");
             builder.AppendLine("If the instruction is not a delivery or has no target, reply INVALID.");
             builder.AppendLine("Keep the player's target term, even if untaught. Only fill color and slot when explicit. Never guess missing fields.");
             builder.Append("Player instruction: ").Append(text);
@@ -100,8 +101,37 @@ namespace GroundingGame.Language
                 return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
             }
 
-            string[] fields = reply?.response?.Trim().Split('|');
-            if (fields == null || fields.Length != 4 || fields[0].Trim() != "FETCH")
+            string response = reply?.response;
+            if (string.IsNullOrWhiteSpace(response))
+            {
+                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
+            }
+
+            string fetchLine = null;
+            foreach (string rawLine in response.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = rawLine.Trim().Trim('`').Trim();
+                if (line.StartsWith("FETCH|", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(line, "INVALID", StringComparison.OrdinalIgnoreCase))
+                {
+                    fetchLine = line;
+                    break;
+                }
+            }
+
+            if (fetchLine == null)
+            {
+                fetchLine = response.Trim();
+            }
+
+            if (string.Equals(fetchLine, "INVALID", StringComparison.OrdinalIgnoreCase))
+            {
+                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
+            }
+
+            string[] fields = fetchLine.Split('|');
+            if (fields.Length != 4 ||
+                !string.Equals(fields[0].Trim(), "FETCH", StringComparison.OrdinalIgnoreCase))
             {
                 return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
             }

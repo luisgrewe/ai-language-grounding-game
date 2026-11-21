@@ -48,7 +48,7 @@ namespace GroundingGame.Core
         [Header("Language")]
         [Tooltip("Route free-form instructions through a local Ollama model instead of the template parser.")]
         [SerializeField] private bool useLocalLlm = true;
-        [SerializeField] private string ollamaModel = "llama3.2";
+        [SerializeField] private string ollamaModel = "deepseek-r1:14b";
 
         private GameContext ctx;
 
