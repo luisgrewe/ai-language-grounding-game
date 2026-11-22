@@ -57,7 +57,17 @@ namespace GroundingGame.UI
 
             detailLabel = UiFactory.Label(card, "Detail", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.TopLeft, UiTheme.Dim, FontStyles.Normal, 0f, true);
             UiFactory.Place(detailLabel.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(184f, 14f), new Vector2(-20f, -52f));
+
+            UiFactory.FitOneLine(keyLabel, UiTheme.SizeSmall);
+            UiFactory.FitOneLine(actionLabel, UiTheme.SizeSmall);
+            UiFactory.FitWrapped(detailLabel, 11f);
         }
+
+        public RectTransform Card { get { return card; } }
+
+        public TextMeshProUGUI ActionLabel { get { return actionLabel; } }
+
+        public TextMeshProUGUI DetailLabel { get { return detailLabel; } }
 
         public void Bind(GameContext context)
         {
@@ -72,9 +82,9 @@ namespace GroundingGame.UI
             ctx.Verdict.CorrectionApplied += OnCorrected;
         }
 
-        public void NoteSimpleHearing()
+        public void SetSimpleHearing(bool offline)
         {
-            simpleHearing = true;
+            simpleHearing = offline;
         }
 
         private void OnDestroy()

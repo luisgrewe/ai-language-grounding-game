@@ -67,7 +67,7 @@ namespace GroundingGame.Companion
 
             if (antic != null && !string.IsNullOrEmpty(antic.line))
             {
-                brain.Say(antic.line);
+                brain.SayIdle(antic.line);
             }
         }
 
@@ -195,7 +195,7 @@ namespace GroundingGame.Companion
 
                 if (target.Carryable != null && target.Carryable.IsHeld)
                 {
-                    brain.Say("You already have it.");
+                    brain.SayInstruction("You already have it.", SpeechTone.Neutral, word);
                     brain.ReturnToFollow();
                     return;
                 }
@@ -209,7 +209,7 @@ namespace GroundingGame.Companion
             elapsed += Time.deltaTime;
             if (elapsed > brain.FetchTimeout)
             {
-                brain.Say("I cannot reach it. The market is against me.");
+                brain.SayInstruction("I cannot reach it. The market is against me.", SpeechTone.Neutral, word);
                 brain.Fsm.Change(new FollowState());
                 return;
             }
@@ -222,7 +222,7 @@ namespace GroundingGame.Companion
 
                 if (target.Carryable != null && target.Carryable.IsHeld && brain.Carried != target)
                 {
-                    brain.Say("You have it. Take it to the customer.");
+                    brain.SayInstruction("You have it. Take it to the customer.", SpeechTone.Neutral, word);
                     brain.ClearTarget();
                     brain.Fsm.Change(new FollowState());
                     return;
@@ -246,6 +246,7 @@ namespace GroundingGame.Companion
         private float elapsed;
         private bool announced;
         private bool handedOver;
+        private bool waitingCare;
 
         private readonly Customer recipient;
 
@@ -263,6 +264,22 @@ namespace GroundingGame.Companion
         {
             elapsed = 0f;
             announced = false;
+            waitingCare = false;
+
+            if (brain.Care != null && brain.Carried != null &&
+                brain.Care.TryPropose(brain.Carried, false, 1f, action =>
+                {
+                    waitingCare = false;
+                    brain.Care.Apply(brain, action);
+                    if (action != Careful.HandlingAction.Refuse && brain.DeliveryPoint != null)
+                    {
+                        brain.SetDestination(brain.DeliveryPoint.position);
+                    }
+                }))
+            {
+                waitingCare = true;
+                return;
+            }
 
             if (brain.DeliveryPoint != null)
             {
@@ -272,6 +289,11 @@ namespace GroundingGame.Companion
 
         public void Tick(CompanionBrain brain)
         {
+            if (waitingCare)
+            {
+                return;
+            }
+
             elapsed += Time.deltaTime;
 
             if (brain.DeliveryPoint == null || brain.Carried == null)
@@ -311,7 +333,8 @@ namespace GroundingGame.Companion
                     item = brain.Carried,
                     guess = guess,
                     recipient = recipient,
-                    latencySeconds = Time.time - issuedAt
+                    latencySeconds = Time.time - issuedAt,
+                    source = brain.PendingSource
                 };
 
                 brain.RaiseDeliveryArrived(attempt);
@@ -337,7 +360,7 @@ namespace GroundingGame.Companion
         {
             elapsed = 0f;
             brain.StopMoving();
-            brain.SayFrom(BarkLibrary.Gloat, SpeechTone.Happy);
+            brain.SayGloat();
         }
 
         public void Tick(CompanionBrain brain)
@@ -365,7 +388,7 @@ namespace GroundingGame.Companion
         {
             elapsed = 0f;
             brain.StopMoving();
-            brain.SayFrom(BarkLibrary.Sulk, SpeechTone.Sad);
+            brain.SaySulk();
         }
 
         public void Tick(CompanionBrain brain)

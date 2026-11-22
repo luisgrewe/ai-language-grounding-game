@@ -1,168 +1,222 @@
 using System;
-using System.Collections;
+using System.Collections.Generic;
 using System.Text;
+using GroundingGame.World;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace GroundingGame.Language
 {
     /// <summary>
-    /// Optional local language model backend, disabled by default. It returns the same
-    /// <see cref="ActionProposal"/> the template parser does, so the game validates model output
-    /// against the alien's memory and the supported action set exactly as before: the model may
-    /// propose, but Unity still decides what can happen.
+    /// Optional local language model behind the F2 "type it" mode. It returns the same
+    /// <see cref="ActionProposal"/> the selector builds, and the player confirms it in the selector
+    /// before anything happens: the model may propose, but Unity still decides what can happen.
     ///
-    /// Enable by ticking "Use Local LLM" on the bootstrap and running Ollama locally.
+    /// Talks through the shared <see cref="OllamaService"/> on the instruction lane, which always
+    /// goes before (and cuts off) any flavour line the alien is having written.
     /// </summary>
     public class OllamaInterpreter : MonoBehaviour, IInstructionInterpreter
     {
-        [SerializeField] private string endpoint = "http://localhost:11434/api/generate";
-        [SerializeField] private string model = "deepseek-r1:14b";
-        [SerializeField] private float timeoutSeconds = 90f;
+        [SerializeField] private float timeoutSeconds = 10f;
 
-        private readonly RuleBasedInterpreter fallback = new RuleBasedInterpreter();
-        private bool announcedFallback;
+        private static readonly string[][] Examples =
+        {
+            new[] { "pass customer 3 the yellow wib", "{\"is_delivery\":true,\"target\":\"wib\",\"any_target\":false,\"color\":\"yellow\",\"slot\":3}" },
+            new[] { "mug", "{\"is_delivery\":true,\"target\":\"mug\",\"any_target\":false,\"color\":\"\",\"slot\":0}" },
+            new[] { "give the second customer any item that is red", "{\"is_delivery\":true,\"target\":\"\",\"any_target\":true,\"color\":\"red\",\"slot\":2}" },
+            new[] { "why is the sky dark?", "{\"is_delivery\":false,\"target\":\"\",\"any_target\":false,\"color\":\"\",\"slot\":0}" }
+        };
 
-        public event Action FellBack;
+        private OllamaService service;
+        private int slotCount = 3;
+        private string schemaJson;
+        private string systemPrompt;
+        private bool probed;
 
-        public string Name { get { return "Ollama:" + model; } }
+        public LlmStatus Status { get { return service != null ? service.Status : LlmStatus.Disabled; } }
+
+        public string Model { get { return service != null ? service.Model : string.Empty; } }
+
+        public bool IsReady { get { return service != null && service.IsReady; } }
+
+        public string Name { get { return "Ollama:" + Model; } }
+
+        public OllamaService Service { get { return service; } }
+
+        public event Action<LlmStatus> StatusChanged;
+
+        public void Configure(OllamaService backend, float timeout, int recipientSlots)
+        {
+            if (service != null)
+            {
+                service.StatusChanged -= OnServiceStatus;
+            }
+
+            service = backend;
+            timeoutSeconds = Mathf.Max(1f, timeout);
+            slotCount = Mathf.Max(1, recipientSlots);
+            schemaJson = BuildSchema(slotCount);
+            systemPrompt = BuildSystemPrompt(slotCount);
+            probed = false;
+
+            if (service != null)
+            {
+                service.StatusChanged += OnServiceStatus;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (service != null)
+            {
+                service.StatusChanged -= OnServiceStatus;
+            }
+        }
+
+        private void OnServiceStatus(LlmStatus status)
+        {
+            if (status == LlmStatus.Ready && !probed)
+            {
+                probed = true;
+                Probe();
+            }
+
+            StatusChanged?.Invoke(status);
+        }
+
+        /// <summary>One known order after loading, so a model that cannot do the job is named in the log.</summary>
+        private void Probe()
+        {
+            service.Submit(LlmLane.Instruction, "parse probe", "/api/chat", BuildChatBody("fetch the lamp"), 30f, result =>
+            {
+                bool understood = result.ok &&
+                                  OllamaReplyParser.ParseExtraction(result.content, "fetch the lamp", slotCount).IsActionable;
+                if (understood)
+                {
+                    Debug.Log(string.Format("[OllamaInterpreter] {0} parses orders ({1:0.00}s).", Model, result.seconds));
+                }
+                else if (result.ok)
+                {
+                    // Still usable: every typed order falls back to the selector, so a weak model is only slow.
+                    Debug.LogWarning("[OllamaInterpreter] " + Model + " answered the test order with nothing usable. " +
+                                     "Typed orders will mostly fall back to the selector; qwen2.5:7b-instruct is recommended.");
+                }
+            });
+        }
+
+        /// <summary>Checks the server and the model again and loads the model into memory.</summary>
+        public void Recheck()
+        {
+            probed = false;
+            if (service != null)
+            {
+                service.Recheck();
+            }
+        }
+
+        /// <summary>Called between shifts: re-checks a missing backend, or keeps a loaded model resident.</summary>
+        public void KeepWarm()
+        {
+            if (service != null)
+            {
+                service.KeepWarm();
+            }
+        }
 
         public void Interpret(string text, Action<ActionProposal> onComplete)
         {
-            StartCoroutine(Request(text, onComplete));
-        }
-
-        private IEnumerator Request(string text, Action<ActionProposal> onComplete)
-        {
-            string prompt = BuildPrompt(text);
-            string payload = "{\"model\":\"" + Escape(model) +
-                             "\",\"prompt\":\"" + Escape(prompt) +
-                             "\",\"stream\":false}";
-
-            using (var request = new UnityWebRequest(endpoint, UnityWebRequest.kHttpVerbPOST))
+            if (!IsReady)
             {
-                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
-                request.downloadHandler = new DownloadHandlerBuffer();
-                request.SetRequestHeader("Content-Type", "application/json");
-                request.timeout = Mathf.CeilToInt(timeoutSeconds);
+                onComplete?.Invoke(ActionProposal.Failed(text, InterpretFailure.BackendUnavailable));
+                return;
+            }
 
-                yield return request.SendWebRequest();
+            // A little slack so the instruction controller's own timeout is what the player sees.
+            service.Submit(LlmLane.Instruction, "parse order", "/api/chat", BuildChatBody(text), timeoutSeconds + 2f, result =>
+            {
+                ActionProposal proposal = result.ok
+                    ? OllamaReplyParser.ParseExtraction(result.content, text, slotCount)
+                    : ActionProposal.Failed(text, InterpretFailure.BackendUnavailable);
+                proposal.source = InputSource.Typed;
+                proposal.interpretSeconds = result.seconds;
 
-                if (request.result != UnityWebRequest.Result.Success)
+                Debug.Log(string.Format("[OllamaInterpreter] {0} {1:0.00}s \"{2}\" -> {3}",
+                    Model, proposal.interpretSeconds, text, result.ok ? result.content : result.error));
+
+                service.RecordVerdict(result.trace, proposal.IsActionable
+                    ? "proposal only: shown in the selector for you to confirm or change"
+                    : "unusable: the selector opened with what the templates could read", null);
+
+                if (!result.ok && !result.timedOut && service.IsReady)
                 {
-                    Debug.LogWarning("[OllamaInterpreter] Backend unavailable, opening structured choices: " + request.error);
-                    NoteFallback();
-                    ActionProposal draft = fallback.Parse(text);
-                    draft.failureReason = InterpretFailure.BackendUnavailable;
-                    onComplete?.Invoke(draft);
-                    yield break;
+                    service.Recheck();
                 }
 
-                onComplete?.Invoke(ParseReply(request.downloadHandler.text, text));
-            }
+                onComplete?.Invoke(proposal);
+            });
         }
 
-        private void NoteFallback()
+        /// <summary>The exact request body sent to /api/chat.</summary>
+        public string BuildChatBody(string text)
         {
-            if (!announcedFallback)
+            var turns = new List<string[]>();
+            for (int i = 0; i < Examples.Length; i++)
             {
-                announcedFallback = true;
-                FellBack?.Invoke();
+                turns.Add(new[] { "user", Examples[i][0] });
+                turns.Add(new[] { "assistant", Examples[i][1] });
             }
+
+            turns.Add(new[] { "user", text });
+            return service.BuildChatBody(systemPrompt, turns, schemaJson, 0f, 96);
         }
 
-        private string BuildPrompt(string text)
+        private static string BuildSystemPrompt(int slots)
         {
-            var builder = new StringBuilder();
-            builder.AppendLine("Extract the player's delivery instruction. Reply with exactly one line.");
-            builder.AppendLine("Format: FETCH|target word or phrase|color or blank|customer slot number or blank");
-            builder.AppendLine("The target is the object name or taught word, not a color. Put a separately stated color in the color field.");
-            builder.AppendLine("If the instruction is not a delivery or has no target, reply INVALID.");
-            builder.AppendLine("Keep the player's target term, even if untaught. Only fill color and slot when explicit. Never guess missing fields.");
-            builder.Append("Player instruction: ").Append(text);
-            return builder.ToString();
+            return "You convert one player instruction from a shop game into JSON. You only copy what the player said; " +
+                   "you never decide what a word refers to.\n" +
+                   "- is_delivery: true only if the player asks for an item to be fetched, brought, given or delivered.\n" +
+                   "- target: the item word or phrase the player used, lowercase, without articles, without the color and " +
+                   "without the customer. Copy unknown or invented words exactly. Use \"\" when the item is left open.\n" +
+                   "- any_target: true only if the player leaves the item open (anything, whatever, something, any item).\n" +
+                   "- color: an allowed color only if the player names it, otherwise \"\". Allowed: " +
+                   string.Join(", ", ColorNames()) + ".\n" +
+                   "- slot: the customer number (1-" + slots + ") only if the player names it, e.g. \"customer 2\" " +
+                   "or \"the second customer\"; otherwise 0.";
         }
 
-        [Serializable]
-        private class GenerateReply
+        private static string BuildSchema(int slots)
         {
-            public string response;
+            var colors = new StringBuilder("\"\"");
+            foreach (string name in ColorNames())
+            {
+                colors.Append(',').Append(Quote(name));
+            }
+
+            return "{\"type\":\"object\",\"properties\":{" +
+                   "\"is_delivery\":{\"type\":\"boolean\"}," +
+                   "\"target\":{\"type\":\"string\"}," +
+                   "\"any_target\":{\"type\":\"boolean\"}," +
+                   "\"color\":{\"type\":\"string\",\"enum\":[" + colors + "]}," +
+                   "\"slot\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":" + slots + "}}," +
+                   "\"required\":[\"is_delivery\",\"target\",\"any_target\",\"color\",\"slot\"]}";
         }
 
-        private static ActionProposal ParseReply(string json, string text)
+        private static string[] ColorNames()
         {
-            GenerateReply reply;
-            try
+            var names = new List<string>();
+            foreach (ColorTag tag in Enum.GetValues(typeof(ColorTag)))
             {
-                reply = JsonUtility.FromJson<GenerateReply>(json);
-            }
-            catch (ArgumentException)
-            {
-                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
-            }
-
-            string response = reply?.response;
-            if (string.IsNullOrWhiteSpace(response))
-            {
-                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
-            }
-
-            string fetchLine = null;
-            foreach (string rawLine in response.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string line = rawLine.Trim().Trim('`').Trim();
-                if (line.StartsWith("FETCH|", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(line, "INVALID", StringComparison.OrdinalIgnoreCase))
+                if (tag != ColorTag.None)
                 {
-                    fetchLine = line;
-                    break;
+                    names.Add(tag.ToString().ToLowerInvariant());
                 }
             }
 
-            if (fetchLine == null)
-            {
-                fetchLine = response.Trim();
-            }
-
-            if (string.Equals(fetchLine, "INVALID", StringComparison.OrdinalIgnoreCase))
-            {
-                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
-            }
-
-            string[] fields = fetchLine.Split('|');
-            if (fields.Length != 4 ||
-                !string.Equals(fields[0].Trim(), "FETCH", StringComparison.OrdinalIgnoreCase))
-            {
-                return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
-            }
-
-            string target = fields[1].Trim();
-            string recipient = fields[3].Trim();
-            int slot = 0;
-            if (target.Length == 0 || (recipient.Length > 0 && (!int.TryParse(recipient, out slot) || slot < 1)))
-            {
-                return ActionProposal.Failed(text, InterpretFailure.NoTargetWord);
-            }
-
-            return new ActionProposal
-            {
-                actionType = GameActionType.Fetch,
-                targetWord = target,
-                color = fields[2].Trim(),
-                recipientSlot = slot,
-                rawText = text
-            };
+            return names.ToArray();
         }
 
-        private static string Escape(string value)
+        public static string Quote(string value)
         {
-            return value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "");
-        }
-
-        public void Configure(string newEndpoint, string newModel)
-        {
-            endpoint = newEndpoint;
-            model = newModel;
+            return OllamaService.Quote(value);
         }
     }
 }

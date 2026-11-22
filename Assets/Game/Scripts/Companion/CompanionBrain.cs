@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
+using GroundingGame.Language;
+using GroundingGame.Persistence;
 using GroundingGame.World;
 using GroundingGame.Stall;
 using UnityEngine;
@@ -14,6 +18,7 @@ namespace GroundingGame.Companion
         public GuessResult guess;
         public float latencySeconds;
         public Customer recipient;
+        public InputSource source;
     }
 
     /// <summary>
@@ -71,6 +76,33 @@ namespace GroundingGame.Companion
 
         public string LastFetchWord { get; private set; }
 
+        /// <summary>How the current order was given, carried through to the delivery for the metrics.</summary>
+        public InputSource PendingSource { get; set; }
+
+        /// <summary>Writes what it says when flavour is on. Never consulted for what it does.</summary>
+        public FlavourService Flavour { get; set; }
+
+        /// <summary>Counts fetches, so lines written for one fetch are never used for another.</summary>
+        public int FetchSerial { get; private set; }
+
+        /// <summary>The facts behind the current guess, for explanations and generated lines.</summary>
+        public GuessEvidence LastEvidence { get; private set; }
+
+        /// <summary>What it can say when taught-words speech is on.</summary>
+        public AlienLexicon Lexicon { get; set; }
+
+        public static readonly Color TaughtWordColor = new Color32(0x4F, 0xE3, 0xFF, 0xFF);
+
+        private FlavourTicket gloatTicket;
+        private FlavourTicket sulkTicket;
+        private const string IdleGist = "Anything to fetch? I am ready, and magnificent.";
+
+        private string gloatPlain;
+        private string sulkPlain;
+        private int speechSeed;
+        private FlavourTicket idleTicket;
+        private int idleSerial;
+
         public float FollowDistance { get { return followDistance; } }
 
         public float ArriveThreshold { get { return arriveThreshold; } }
@@ -87,6 +119,18 @@ namespace GroundingGame.Companion
         /// <summary>Raised whenever the alien says something, consumed by the speech bubble.</summary>
         public event Action<string, SpeechTone> Spoke;
 
+        /// <summary>
+        /// A line in the alien's own taught words (rich text, taught words highlighted) with its
+        /// plain-English gist for the translator subtitle, or null when there is none to show.
+        /// </summary>
+        public event Action<string, string, SpeechTone> SpokeWithGist;
+
+        /// <summary>Set only while a line is being raised, when it needs a bubble label other than its tone's.</summary>
+        public string SpeechLabel { get; private set; }
+
+        /// <summary>A message for the HUD rather than the speech bubble.</summary>
+        public event Action<string> Hinted;
+
         /// <summary>Raised when it reaches the counter holding something, for the stall to judge.</summary>
         public event Action<DeliveryAttempt> DeliveryArrived;
 
@@ -101,6 +145,26 @@ namespace GroundingGame.Companion
         public event Action TargetCleared;
 
         public event Action<string> StateChanged;
+
+        /// <summary>Raised when a word is still ambiguous and the ask-when-unsure switch is on.</summary>
+        public event Action<ClarificationAsk> ClarificationNeeded;
+
+        /// <summary>Invented meanings for untaught words while bluffing is on.</summary>
+        public BluffLog Bluffs { get; private set; } = new BluffLog();
+
+        /// <summary>Careful-order proposals; null when the feature is unused.</summary>
+        public Careful.CareController Care { get; set; }
+
+        private struct PendingFetch
+        {
+            public string word;
+            public string color;
+            public Customer recipient;
+            public string assumption;
+            public bool recipientUnspecified;
+        }
+
+        private PendingFetch? waitingClarification;
 
         private void Awake()
         {
@@ -159,16 +223,130 @@ namespace GroundingGame.Companion
 
         // --- Speech -------------------------------------------------------
 
+        /// <summary>Whether it is limited to the words it was taught right now.</summary>
+        public bool SpeaksInTaughtWords
+        {
+            get { return FeatureFlags.TaughtWordsSpeech && Lexicon != null; }
+        }
+
+        /// <summary>The current shift, for the translator subtitle and for when bluffing starts.</summary>
+        public Func<int> ShiftNumber { get; set; }
+
+        public int CurrentShift { get { return ShiftNumber != null ? ShiftNumber() : 1; } }
+
         public void Say(string line, SpeechTone tone = SpeechTone.Neutral)
         {
-            if (string.IsNullOrEmpty(line))
+            Express(SpeechIntent.Remark(line, tone));
+        }
+
+        /// <summary>
+        /// Something the player needs to understand to keep playing. With taught-words speech on it
+        /// goes to the HUD in English while the alien just makes a noise; otherwise it is said as usual.
+        /// </summary>
+        public void SayInstruction(string line, SpeechTone tone = SpeechTone.Neutral, string word = null)
+        {
+            SpeechIntent intent = SpeechIntent.Instruction(line, tone);
+            intent.facts = string.IsNullOrEmpty(word) ? null : new SpeechFacts { word = word };
+            Express(intent);
+        }
+
+        /// <summary>
+        /// Says what it means. The English is fixed by the caller; with taught-words speech off it is
+        /// said exactly as given, otherwise it comes out in the alien's own words with the English as
+        /// the translator subtitle, or on the HUD when the player needs it to keep playing.
+        /// </summary>
+        public void Express(SpeechIntent intent)
+        {
+            if (intent == null || string.IsNullOrEmpty(intent.plain))
             {
                 return;
             }
 
-            if (Spoke != null)
+            if (!SpeaksInTaughtWords)
             {
-                Spoke(line, tone);
+                RaiseSpoke(intent.plain, intent.tone, intent.label);
+                return;
+            }
+
+            SpeechFacts facts = intent.facts;
+            string word = facts != null ? facts.word : null;
+            bool question = intent.kind == SpeechKind.Question;
+
+            if (intent.route == SpeechRoute.Hud)
+            {
+                Hinted?.Invoke(intent.plain);
+                List<string> brief = Lexicon.IsSpeakable(word)
+                    ? new List<string> { word.Trim().ToLowerInvariant(), question ? "?" : "..." }
+                    : AlienLexicon.Noise(++speechSeed);
+                RaiseOwnWords(brief, null, intent.tone, intent.label, question);
+                return;
+            }
+
+            string itemWord = facts != null && facts.item != null
+                ? Lexicon.WordFor(facts.item.ObjectId, facts.item.Descriptor)
+                : facts != null && facts.evidence != null ? Lexicon.WordFor(facts.evidence.itemId, facts.evidence.item) : null;
+            if (word == null && facts != null && facts.evidence != null)
+            {
+                word = facts.evidence.askedWord;
+            }
+
+            List<string> tokens = Lexicon.Translate(intent.plain, intent.tone, ++speechSeed, itemWord, word);
+            RaiseOwnWords(tokens, intent.plain, intent.tone, intent.label, question);
+        }
+
+        /// <summary>A model-written or canned line from the flavour service.</summary>
+        public void SayLine(FlavourLine line, SpeechTone tone, string label = null, SpeechFacts facts = null)
+        {
+            if (line == null)
+            {
+                return;
+            }
+
+            if (line.tokens != null && SpeaksInTaughtWords)
+            {
+                RaiseOwnWords(line.tokens, line.subtitle, tone, label, false);
+                return;
+            }
+
+            Express(new SpeechIntent { kind = SpeechKind.Remark, plain = line.text, tone = tone, label = label, facts = facts });
+        }
+
+        private void RaiseSpoke(string line, SpeechTone tone, string label)
+        {
+            SpeechLabel = label;
+            try
+            {
+                Spoke?.Invoke(line, tone);
+            }
+            finally
+            {
+                SpeechLabel = null;
+            }
+        }
+
+        private void RaiseOwnWords(IList<string> tokens, string plain, SpeechTone tone, string label, bool question)
+        {
+            string rendered = AlienLexicon.Render(tokens, tone, question);
+            string shown = Lexicon.Highlight(rendered, "#" + ColorUtility.ToHtmlStringRGB(TaughtWordColor));
+            string gist = !string.IsNullOrEmpty(plain) && EarthTranslator.ShownIn(CurrentShift) ? plain : null;
+
+            SpeechLabel = label;
+            try
+            {
+                SpokeWithGist?.Invoke(shown, gist, tone);
+            }
+            finally
+            {
+                SpeechLabel = null;
+            }
+        }
+
+        /// <summary>A short note for the HUD, used when the alien's own words would not get it across.</summary>
+        public void Hint(string message)
+        {
+            if (!string.IsNullOrEmpty(message))
+            {
+                Hinted?.Invoke(message);
             }
         }
 
@@ -217,6 +395,69 @@ namespace GroundingGame.Companion
                 return null;
             }
 
+            if (FeatureFlags.AskWhenUnsure && waitingClarification == null)
+            {
+                VocabularyEntry entry = Knowledge.Find(word);
+                ClarificationAsk ask = ClarificationProbe.Build(entry, axis => AnswerClarification(axis));
+                if (ask != null && ClarificationNeeded != null)
+                {
+                    waitingClarification = new PendingFetch
+                    {
+                        word = word,
+                        color = color,
+                        recipient = recipient,
+                        assumption = assumption,
+                        recipientUnspecified = recipientUnspecified
+                    };
+                    if (Metrics != null)
+                    {
+                        Metrics.clarificationsAsked++;
+                    }
+
+                    Express(new SpeechIntent
+                    {
+                        kind = SpeechKind.Question,
+                        plain = ask.prompt,
+                        tone = SpeechTone.Neutral,
+                        route = SpeechRoute.Hud,
+                        facts = new SpeechFacts { word = word }
+                    });
+                    ClarificationNeeded(ask);
+                    return null;
+                }
+            }
+
+            return ContinueFetch(word, color, recipient, assumption, recipientUnspecified);
+        }
+
+        private void AnswerClarification(GeneralizationAxis axis)
+        {
+            if (waitingClarification == null)
+            {
+                return;
+            }
+
+            PendingFetch pending = waitingClarification.Value;
+            waitingClarification = null;
+            VocabularyEntry entry = Knowledge != null ? Knowledge.Find(pending.word) : null;
+            if (entry != null)
+            {
+                Knowledge.StageBelief(pending.word, axis, true);
+            }
+
+            ContinueFetch(pending.word, pending.color, pending.recipient, pending.assumption, pending.recipientUnspecified);
+        }
+
+        /// <summary>Resolves a pending clarification without the card, for tests.</summary>
+        public void ResolveClarificationForTests(GeneralizationAxis axis)
+        {
+            AnswerClarification(axis);
+        }
+
+        public bool AwaitingClarification { get { return waitingClarification != null; } }
+
+        private GuessResult ContinueFetch(string word, string color, Customer recipient, string assumption, bool recipientUnspecified)
+        {
             if (Knowledge.Count == 0)
             {
                 SayFrom(BarkLibrary.NothingTaught, SpeechTone.Nonsense);
@@ -253,14 +494,53 @@ namespace GroundingGame.Companion
             }
 
             LastGuess = guess;
+            FetchSerial++;
+            LastEvidence = GuessEvidence.From(guess, word, Knowledge);
+            DropVerdictLines();
+
+            BluffRecord bluff = null;
+            if (FeatureFlags.Bluffing && CurrentShift >= 3 && Confidence != null && Confidence.Swagger >= 0.5f &&
+                guess != null && guess.kind == GuessKind.Salience && !string.IsNullOrEmpty(word))
+            {
+                bluff = Bluffs.Invent(word, guess.target);
+                guess.spokenReason = bluff.line;
+            }
 
             if (GuessMade != null)
             {
                 GuessMade(guess);
             }
 
-            Say(string.IsNullOrEmpty(assumption) ? guess.spokenReason : guess.spokenReason + " " + assumption,
-                ToneFor(guess.kind));
+            if (SpeaksInTaughtWords)
+            {
+                Express(new SpeechIntent
+                {
+                    kind = bluff != null ? SpeechKind.Bluff : SpeechKind.Reasoning,
+                    plain = guess.spokenReason,
+                    tone = bluff != null ? SpeechTone.Overreach : ToneFor(guess.kind),
+                    route = SpeechRoute.Bubble,
+                    label = bluff != null ? "bluffing?" : null,
+                    facts = new SpeechFacts { word = word, item = guess.target, descriptor = guess.target != null ? guess.target.Descriptor : null, evidence = LastEvidence }
+                });
+                Hint(assumption);
+            }
+            else if (bluff != null)
+            {
+                SpeechLabel = "bluffing?";
+                try
+                {
+                    Spoke?.Invoke(guess.spokenReason, SpeechTone.Overreach);
+                }
+                finally
+                {
+                    SpeechLabel = null;
+                }
+            }
+            else
+            {
+                Say(string.IsNullOrEmpty(assumption) ? guess.spokenReason : guess.spokenReason + " " + assumption,
+                    ToneFor(guess.kind));
+            }
 
             if (guess.target == null)
             {
@@ -303,6 +583,132 @@ namespace GroundingGame.Companion
         public void MarkTarget(GuessResult guess)
         {
             TargetCommitted?.Invoke(guess.target, guess.kind);
+
+            if (FeatureFlags.Flavour && Flavour != null && guess == LastGuess && LastEvidence != null)
+            {
+                PrepareVerdictLines();
+                ExplainGuess(guess);
+            }
+        }
+
+        /// <summary>
+        /// Starts writing both possible reactions while the player reviews the fetch, so whichever
+        /// verdict comes is answered at once. The unused one is dropped.
+        /// </summary>
+        private void PrepareVerdictLines()
+        {
+            DropVerdictLines();
+            gloatPlain = BarkLibrary.Pick(BarkLibrary.Gloat);
+            sulkPlain = BarkLibrary.Pick(BarkLibrary.Sulk);
+            gloatTicket = Flavour.Request(Voiced(AlienPrompts.Gloat(FetchSerial, LastEvidence), LastEvidence, SpeechTone.Happy, gloatPlain));
+            sulkTicket = Flavour.Request(Voiced(AlienPrompts.Sulk(FetchSerial, LastEvidence), LastEvidence, SpeechTone.Sad, sulkPlain));
+        }
+
+        /// <summary>
+        /// The prompt as is, or its taught-words version when the alien may only use those;
+        /// <paramref name="plain"/> is the English that version is subtitled with.
+        /// </summary>
+        private FlavourPrompt Voiced(FlavourPrompt prompt, GuessEvidence evidence, SpeechTone tone, string plain)
+        {
+            return SpeaksInTaughtWords
+                ? AlienPrompts.InTaughtWords(prompt, Lexicon, evidence, tone, plain)
+                : prompt;
+        }
+
+        /// <summary>
+        /// Idle chatter: a model-written remark if one is already waiting, otherwise the canned
+        /// antic line. Either way the next remark starts being written in the background.
+        /// </summary>
+        public void SayIdle(string canned)
+        {
+            if (!FeatureFlags.Flavour || Flavour == null)
+            {
+                Say(canned);
+                return;
+            }
+
+            if (idleTicket != null && idleTicket.state == FlavourTicketState.Ready)
+            {
+                SayLine(Flavour.Take(idleTicket, () => canned), SpeechTone.Neutral);
+                idleTicket = null;
+            }
+            else
+            {
+                Say(canned);
+            }
+
+            if (idleTicket == null || idleTicket.state != FlavourTicketState.Pending)
+            {
+                var known = new System.Collections.Generic.List<string>();
+                foreach (string word in Knowledge.Words)
+                {
+                    if (TextSafety.IsAcceptableTeachWord(word))
+                    {
+                        known.Add(word);
+                    }
+                }
+
+                idleTicket = Flavour.Request(Voiced(AlienPrompts.Idle(++idleSerial, known), null, SpeechTone.Neutral, IdleGist));
+            }
+        }
+
+        private void DropVerdictLines()
+        {
+            if (Flavour != null)
+            {
+                Flavour.Cancel(gloatTicket);
+                Flavour.Cancel(sulkTicket);
+            }
+
+            gloatTicket = null;
+            sulkTicket = null;
+            gloatPlain = null;
+            sulkPlain = null;
+        }
+
+        /// <summary>Says why it picked what it picked, from the evidence only: the model's wording or the template.</summary>
+        private void ExplainGuess(GuessResult guess)
+        {
+            int serial = FetchSerial;
+            GuessEvidence evidence = LastEvidence;
+            SpeechTone tone = ToneFor(guess.kind);
+            Flavour.Generate(Voiced(AlienPrompts.Explain(serial, evidence), evidence, tone, evidence.Template()), 2f, evidence.Template, line =>
+            {
+                if (serial == FetchSerial && line != null)
+                {
+                    SayLine(line, tone, null, new SpeechFacts { evidence = evidence });
+                }
+            });
+        }
+
+        public void SayGloat()
+        {
+            if (!FeatureFlags.Flavour || Flavour == null)
+            {
+                SayFrom(BarkLibrary.Gloat, SpeechTone.Happy);
+                return;
+            }
+
+            string plain = gloatPlain ?? BarkLibrary.Pick(BarkLibrary.Gloat);
+            FlavourLine line = Flavour.Take(gloatTicket, () => plain);
+            gloatTicket = null;
+            DropVerdictLines();
+            SayLine(line, SpeechTone.Happy, null, new SpeechFacts { evidence = LastEvidence });
+        }
+
+        public void SaySulk()
+        {
+            if (!FeatureFlags.Flavour || Flavour == null)
+            {
+                SayFrom(BarkLibrary.Sulk, SpeechTone.Sad);
+                return;
+            }
+
+            string plain = sulkPlain ?? BarkLibrary.Pick(BarkLibrary.Sulk);
+            FlavourLine line = Flavour.Take(sulkTicket, () => plain);
+            sulkTicket = null;
+            DropVerdictLines();
+            SayLine(line, SpeechTone.Sad, null, new SpeechFacts { evidence = LastEvidence });
         }
 
         public void ClearTarget()
@@ -340,13 +746,39 @@ namespace GroundingGame.Companion
 
         public void SetDestination(Vector3 position)
         {
-            if (agent == null || !agent.isActiveAndEnabled || !agent.isOnNavMesh)
+            if (agent == null || !agent.isActiveAndEnabled || (!agent.isOnNavMesh && !Reseat()))
             {
                 return;
             }
 
             agent.isStopped = false;
             agent.SetDestination(position);
+        }
+
+        /// <summary>
+        /// Puts an agent that missed the startup bake back on the surface. The scene's spawn point can
+        /// sit just off the baked mesh, and an agent off the mesh silently ignores every destination.
+        /// </summary>
+        public bool Reseat()
+        {
+            if (agent == null || !agent.isActiveAndEnabled)
+            {
+                return false;
+            }
+
+            if (agent.isOnNavMesh)
+            {
+                return true;
+            }
+
+            var filter = new NavMeshQueryFilter { agentTypeID = agent.agentTypeID, areaMask = agent.areaMask };
+            NavMeshHit hit;
+            if (!NavMesh.SamplePosition(transform.position, out hit, 8f, filter))
+            {
+                return false;
+            }
+
+            return agent.Warp(hit.position);
         }
 
         public void StopMoving()

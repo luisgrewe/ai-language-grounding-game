@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GroundingGame.Core;
+using GroundingGame.Flavour;
 using GroundingGame.Persistence;
 using TMPro;
 using UnityEngine;
@@ -11,7 +12,8 @@ namespace GroundingGame.UI
     /// <summary>
     /// End of shift. Doubles as the project's evaluation readout: mission success, corrections per
     /// attempt, mastery coverage, misinterpretation rate and median response latency all land here,
-    /// which is exactly the measurement set the Sprint 1 report commits to.
+    /// which is exactly the measurement set the Sprint 1 report commits to. When flavour is on it
+    /// also shows the alien's diary page.
     /// </summary>
     public class DebriefScreen : MonoBehaviour
     {
@@ -23,6 +25,10 @@ namespace GroundingGame.UI
         private TextMeshProUGUI titleLabel;
         private TextMeshProUGUI earningsLabel;
         private RectTransform statColumn;
+        private RectTransform diaryColumn;
+        private TextMeshProUGUI diaryTitle;
+        private TextMeshProUGUI diaryBody;
+        private TextMeshProUGUI diaryNote;
         private Button continueButton;
 
         private readonly List<GameObject> statRows = new List<GameObject>();
@@ -65,7 +71,7 @@ namespace GroundingGame.UI
                 UiTheme.Amber.Translucent(0.22f),
                 34f);
 
-            UiFactory.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-400f, -320f), new Vector2(400f, 320f));
+            UiFactory.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-520f, -320f), new Vector2(520f, 320f));
 
             UiFactory.Place(
                 UiFactory.Eyebrow(card, "Eyebrow", "shift complete", UiTheme.Amber).rectTransform,
@@ -75,14 +81,16 @@ namespace GroundingGame.UI
                 new Vector2(-36f, -24f));
 
             titleLabel = UiFactory.Label(card, "Title", "Shift 1", UiTheme.SizeTitle, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
-            UiFactory.Place(titleLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(36f, -92f), new Vector2(-36f, -50f));
+            UiFactory.Place(titleLabel.rectTransform, new Vector2(0f, 1f), new Vector2(0.55f, 1f), new Vector2(36f, -92f), new Vector2(-12f, -50f));
+            UiFactory.FitOneLine(titleLabel, UiTheme.SizeHeading);
 
             earningsLabel = UiFactory.Label(card, "Earnings", "+0 cr", UiTheme.SizeDisplay, TextAlignmentOptions.TopRight, UiTheme.Amber, FontStyles.Bold, -1f, false);
-            UiFactory.Place(earningsLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(36f, -104f), new Vector2(-36f, -44f));
+            UiFactory.Place(earningsLabel.rectTransform, new Vector2(0.55f, 1f), new Vector2(1f, 1f), new Vector2(12f, -104f), new Vector2(-36f, -44f));
+            UiFactory.FitOneLine(earningsLabel, UiTheme.SizeTitle);
 
             GameObject column = UiFactory.Node(card, "Stats");
             statColumn = column.GetComponent<RectTransform>();
-            UiFactory.Place(statColumn, Vector2.zero, Vector2.one, new Vector2(36f, 108f), new Vector2(-36f, -112f));
+            UiFactory.Place(statColumn, new Vector2(0f, 0f), new Vector2(0.5f, 1f), new Vector2(36f, 108f), new Vector2(-12f, -112f));
 
             var layout = column.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 7f;
@@ -90,6 +98,33 @@ namespace GroundingGame.UI
             layout.childControlWidth = true;
             layout.childForceExpandHeight = false;
             layout.childForceExpandWidth = true;
+
+            GameObject diary = UiFactory.Node(card, "Diary");
+            diaryColumn = diary.GetComponent<RectTransform>();
+            UiFactory.Place(diaryColumn, new Vector2(0.5f, 0f), new Vector2(1f, 1f), new Vector2(12f, 108f), new Vector2(-36f, -112f));
+            diary.SetActive(false);
+
+            Image diaryCard = UiFactory.Graphic(diaryColumn, "Page", UiSprites.Fill(2), UiTheme.Ink.Translucent(0.06f));
+            UiFactory.Stretch(diaryCard.rectTransform);
+
+            UiFactory.Place(
+                UiFactory.Eyebrow(diaryColumn, "DiaryEyebrow", "zib's diary · translated", UiTheme.Violet).rectTransform,
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(18f, -28f),
+                new Vector2(-18f, -10f));
+
+            diaryTitle = UiFactory.Label(diaryColumn, "DiaryTitle", string.Empty, UiTheme.SizeBody, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
+            UiFactory.Place(diaryTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -56f), new Vector2(-18f, -34f));
+            UiFactory.FitOneLine(diaryTitle, 12f);
+
+            diaryBody = UiFactory.Label(diaryColumn, "DiaryBody", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Normal, 0f, true);
+            UiFactory.Place(diaryBody.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 36f), new Vector2(-18f, -64f));
+            UiFactory.FitWrapped(diaryBody, 10f);
+
+            diaryNote = UiFactory.Label(diaryColumn, "DiaryNote", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.BottomLeft, UiTheme.Dim, FontStyles.Italic, 0f, false);
+            UiFactory.Place(diaryNote.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 12f), new Vector2(-18f, 30f));
+            UiFactory.FitOneLine(diaryNote, 8f);
 
             continueButton = UiFactory.Button(card, "Continue", "start next shift", UiTheme.Amber.Translucent(0.18f), UiTheme.Amber, UiTheme.Ink, UiTheme.RadiusMedium);
             UiFactory.Place(continueButton.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-150f, 34f), new Vector2(150f, 88f));
@@ -132,10 +167,27 @@ namespace GroundingGame.UI
                 string.Format("{0:+0;-0} points", record.overconfidenceGap),
                 record.overconfidenceGap > 15f ? UiTheme.Red : UiTheme.Green);
 
+            if (record.mistakes > 0)
+            {
+                AddStat("Mistakes in the diary", record.mistakes.ToString(), UiTheme.Violet);
+            }
+
+            if (record.clarificationsAsked > 0)
+            {
+                AddStat("Clarifications asked", record.clarificationsAsked.ToString(), UiTheme.Cyan);
+            }
+
+            if (record.bluffs > 0)
+            {
+                AddStat("Bluffs", string.Format("{0} ({1} caught)", record.bluffs, record.bluffsCaught), UiTheme.Amber);
+            }
+
             if (ctx.Metrics != null && ctx.Metrics.objectsBroken > 0)
             {
                 AddStat("Stock destroyed", ctx.Metrics.objectsBroken.ToString(), UiTheme.Red);
             }
+
+            ShowDiary(record);
 
             backdrop.gameObject.SetActive(true);
             InputGate.Capture();
@@ -143,6 +195,51 @@ namespace GroundingGame.UI
             UiTween.Fade(group, 0f, 1f, 0.22f);
             UiTween.PopIn(card, 0.36f, 0.9f);
             UiTween.CountTo(0, record.creditsEarned, 0.7f, value => earningsLabel.text = string.Format("{0:+0;-0} cr", value));
+        }
+
+        private void ShowDiary(ShiftRecord record)
+        {
+            ShiftDiary diary = ctx != null ? ctx.Diary : null;
+            bool show = diary != null && FeatureFlags.Flavour && diary.HasPage;
+            diaryColumn.gameObject.SetActive(show);
+            if (!show)
+            {
+                UiFactory.Place(statColumn, Vector2.zero, Vector2.one, new Vector2(36f, 108f), new Vector2(-36f, -112f));
+                return;
+            }
+
+            UiFactory.Place(statColumn, new Vector2(0f, 0f), new Vector2(0.5f, 1f), new Vector2(36f, 108f), new Vector2(-12f, -112f));
+            RenderDiary(diary.Page);
+            diary.WhenReady(() =>
+            {
+                if (IsOpen && diary.Page != null)
+                {
+                    RenderDiary(diary.Page);
+                }
+            });
+        }
+
+        private void RenderDiary(DiaryPage page)
+        {
+            if (page == null)
+            {
+                return;
+            }
+
+            diaryTitle.text = page.title ?? string.Empty;
+            var builder = new System.Text.StringBuilder();
+            for (int i = 0; i < page.entries.Count; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append("\n\n");
+                }
+
+                builder.Append("· ").Append(page.entries[i]);
+            }
+
+            diaryBody.text = builder.ToString();
+            diaryNote.text = page.generated ? "written during the shift" : "template page · model was late or offline";
         }
 
         private void AddStat(string label, string value, Color valueColor)
@@ -153,9 +250,11 @@ namespace GroundingGame.UI
 
             TextMeshProUGUI name = UiFactory.Label(row.transform, "Name", label, UiTheme.SizeBody, TextAlignmentOptions.Left, UiTheme.Dim, FontStyles.Normal, 0f, false);
             UiFactory.Place(name.rectTransform, Vector2.zero, new Vector2(0.65f, 1f), Vector2.zero, Vector2.zero);
+            UiFactory.FitOneLine(name, 10f);
 
             TextMeshProUGUI amount = UiFactory.Label(row.transform, "Value", value, UiTheme.SizeBody, TextAlignmentOptions.Right, valueColor, FontStyles.Bold, 0f, false);
             UiFactory.Place(amount.rectTransform, new Vector2(0.55f, 0f), Vector2.one, Vector2.zero, Vector2.zero);
+            UiFactory.FitOneLine(amount, 10f);
         }
 
         private void AddSeparator()

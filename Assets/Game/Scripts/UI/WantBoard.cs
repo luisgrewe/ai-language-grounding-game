@@ -32,7 +32,13 @@ namespace GroundingGame.UI
 
         private GameContext ctx;
         private Camera viewCamera;
-        private Camera uiCamera;
+        private Canvas canvas;
+
+        private Camera UiCamera
+        {
+            get { return canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null; }
+        }
+
         private RectTransform column;
         private readonly Slot[] slots = new Slot[Capacity];
         private readonly Customer[] live = new Customer[Capacity];
@@ -48,10 +54,7 @@ namespace GroundingGame.UI
                 slots[i] = BuildSlot(parent, column, i);
             }
 
-            Canvas canvas = GetComponentInParent<Canvas>();
-            uiCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
-                ? canvas.worldCamera
-                : null;
+            canvas = GetComponentInParent<Canvas>();
         }
 
         public void Bind(GameContext context, Camera camera)
@@ -92,9 +95,11 @@ namespace GroundingGame.UI
 
             slot.word = UiFactory.Label(slot.card, "Word", string.Empty, 36, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
             UiFactory.Place(slot.word.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -72f), new Vector2(-18f, -28f));
+            UiFactory.FitOneLine(slot.word, UiTheme.SizeBody);
 
             slot.hint = UiFactory.Label(slot.card, "Hint", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.BottomLeft, UiTheme.Dim, FontStyles.Bold, 0f, false);
             UiFactory.Place(slot.hint.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 16f), new Vector2(-18f, 36f));
+            UiFactory.FitOneLine(slot.hint, 9f);
 
             slot.patience = UiFactory.Bar(slot.card, "Patience", UiTheme.Amber, 4);
             UiFactory.Place(slot.patience.transform.parent.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 8f), new Vector2(-18f, 14f));
@@ -112,6 +117,7 @@ namespace GroundingGame.UI
             slot.plateBorder = slot.plate.Find("Border").GetComponent<Image>();
             slot.plateWord = UiFactory.Label(slot.plate, "Word", string.Empty, UiTheme.SizeHeading, TextAlignmentOptions.Center, UiTheme.Ink, FontStyles.Bold, 0f, false);
             UiFactory.Stretch(slot.plateWord.rectTransform);
+            UiFactory.FitOneLine(slot.plateWord, UiTheme.SizeSmall);
             slot.plateGroup = UiFactory.Group(slot.plate.gameObject);
 
             slot.card.gameObject.SetActive(false);
@@ -243,7 +249,7 @@ namespace GroundingGame.UI
             }
 
             Vector2 local;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screen, uiCamera, out local))
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screen, UiCamera, out local))
             {
                 return;
             }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
 
 namespace GroundingGame.Persistence
@@ -79,5 +80,24 @@ namespace GroundingGame.Persistence
         public float selfReportedConfidence;
         public float overconfidenceGap;
         public long completedUtcTicks;
+
+        /// <summary>The feature switches in force when the shift ended.</summary>
+        public FlagSet flags;
+
+        /// <summary>A switch was flipped during the shift, so its numbers mix two conditions.</summary>
+        public bool flagsChangedMidShift;
+
+        /// <summary>How the model-written lines fared; empty when flavour was off.</summary>
+        public FlavourStats flavour;
+
+        /// <summary>Times the alien asked which meaning was meant (ask-when-unsure switch).</summary>
+        public int clarificationsAsked;
+
+        /// <summary>Confident claims about words it was never taught (bluffing switch), and how many were caught.</summary>
+        public int bluffs;
+        public int bluffsCaught;
+
+        /// <summary>Wrong deliveries the diary wrote about.</summary>
+        public int mistakes;
     }
 }

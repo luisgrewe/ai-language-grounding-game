@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Text;
+using GroundingGame.Careful;
 using GroundingGame.Companion;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
 using GroundingGame.Language;
 using GroundingGame.Persistence;
@@ -8,6 +10,7 @@ using GroundingGame.Player;
 using GroundingGame.Stall;
 using GroundingGame.Teaching;
 using GroundingGame.UI;
+using GroundingGame.Voice;
 using GroundingGame.World;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -46,11 +49,33 @@ namespace GroundingGame.Core
         [SerializeField] private PauseMenu pauseMenu;
 
         [Header("Language")]
-        [Tooltip("Route free-form instructions through a local Ollama model instead of the template parser.")]
+        [Tooltip("Lets the player type an order with F2 in the order prompt. T always opens the structured selector.")]
         [SerializeField] private bool useLocalLlm = true;
-        [SerializeField] private string ollamaModel = "deepseek-r1:14b";
+        [SerializeField] private string ollamaUrl = "http://localhost:11434";
+        [Tooltip("Any installed Ollama model, e.g. qwen2.5:7b-instruct, qwen2.5:3b-instruct or deepseek-r1:14b (slow).")]
+        [SerializeField] private string ollamaModel = "qwen2.5:7b-instruct";
+        [Tooltip("How long a typed order may take before the selector opens with what could be parsed.")]
+        [SerializeField] private float llmTimeoutSeconds = 10f;
+
+        [Header("Phase 2 features (each logged per shift; -baseline turns all off)")]
+        [Tooltip("Lines the alien says are written by the local model. Off: every line comes from BarkLibrary.")]
+        [SerializeField] private bool flavour = true;
+        [Tooltip("The alien speaks only with words it was taught, with an English subtitle. Needs flavour.")]
+        [SerializeField] private bool taughtWordsSpeech = true;
+        [Tooltip("When a word could mean different things, the alien asks which before fetching.")]
+        [SerializeField] private bool askWhenUnsure = true;
+        [Tooltip("From shift 3, a cocky alien sometimes invents a meaning for a word it was never taught.")]
+        [SerializeField] private bool bluffing = true;
+        [Tooltip("Customers ask for fragile, dangerous or living items to be handled with care.")]
+        [SerializeField] private bool beCareful = true;
+        [SerializeField] private CareProposer careProposer = CareProposer.Llm;
+        [Tooltip("Hold V in the order panel to speak the order (needs the local whisper server).")]
+        [SerializeField] private bool voice = true;
 
         private GameContext ctx;
+        private OllamaService ollama;
+        private OllamaInterpreter llm;
+        private FlavourService flavourService;
 
         /// <summary>Everything wired together, available once Start has run.</summary>
         public GameContext Context { get { return ctx; } }
@@ -103,6 +128,18 @@ namespace GroundingGame.Core
             ShelfReadability.Apply();
             MarketAtmosphere.Apply();
 
+            FeatureFlags.Apply(FeatureFlags.FromCommandLine(System.Environment.GetCommandLineArgs(), new FlagSet
+            {
+                flavour = flavour,
+                taughtWordsSpeech = taughtWordsSpeech,
+                askWhenUnsure = askWhenUnsure,
+                bluffing = bluffing,
+                beCareful = beCareful,
+                careProposer = careProposer,
+                voice = voice
+            }));
+            Debug.Log("[GameBootstrap] Features: " + FeatureFlags.Snapshot().Describe());
+
             PlayerProfile profile = saveSystem.LoadOrCreate();
 
             var knowledge = new KnowledgeBase(profile.knowledgeSeed);
@@ -122,8 +159,10 @@ namespace GroundingGame.Core
 
             teach.Initialize(knowledge, companion);
             verdict.Initialize(knowledge, metrics, companion);
-            instruct.Initialize(knowledge, metrics, companion, ResolveInterpreter());
+            instruct.Initialize(knowledge, metrics, companion);
             instruct.Stall = stall;
+            SetUpLanguage();
+            SetUpFlavour();
 
             carry.DeliveryHandler = stall.TryPlayerDelivery;
             carry.CounterPoint = stall.CounterPoint;
@@ -143,8 +182,37 @@ namespace GroundingGame.Core
                 Selection = selection,
                 Carry = carry,
                 PlayerRig = playerRig,
-                Interpreter = instruct.Interpreter
+                Interpreter = instruct.FreeText,
+                Ollama = ollama,
+                Flavour = flavourService
             };
+
+            ShiftDiary diary = gameObject.GetComponent<ShiftDiary>();
+            if (diary == null)
+            {
+                diary = gameObject.AddComponent<ShiftDiary>();
+            }
+
+            diary.Initialize(stall, verdict, companion, knowledge, flavourService, metrics);
+            ctx.Diary = diary;
+            stall.Diary = diary;
+
+            CareController care = gameObject.GetComponent<CareController>();
+            if (care == null)
+            {
+                care = gameObject.AddComponent<CareController>();
+            }
+
+            companion.Care = care;
+            ctx.Care = care;
+
+            WhisperClient whisper = gameObject.GetComponent<WhisperClient>();
+            if (whisper == null)
+            {
+                whisper = gameObject.AddComponent<WhisperClient>();
+            }
+
+            ctx.Whisper = whisper;
 
             WireInterface();
             WireGameplay();
@@ -154,21 +222,81 @@ namespace GroundingGame.Core
             stall.BeginShift(profile.shiftNumber);
         }
 
-        private IInstructionInterpreter ResolveInterpreter()
+        private void SetUpLanguage()
         {
             if (!useLocalLlm)
             {
-                return new RuleBasedInterpreter();
+                instruct.SetFreeTextInterpreter(null);
+                return;
             }
 
-            var ollama = gameObject.GetComponent<OllamaInterpreter>();
+            llm = gameObject.GetComponent<OllamaInterpreter>();
+            if (llm == null)
+            {
+                llm = gameObject.AddComponent<OllamaInterpreter>();
+            }
+
+            llm.StatusChanged += OnLlmStatusChanged;
+            llm.Configure(EnsureOllama(), llmTimeoutSeconds, stall.RecipientSlotCount);
+            instruct.SetFreeTextInterpreter(llm);
+            ollama.Configure(ollamaUrl, ollamaModel);
+        }
+
+        private OllamaService EnsureOllama()
+        {
+            if (ollama != null)
+            {
+                return ollama;
+            }
+
+            ollama = gameObject.GetComponent<OllamaService>();
             if (ollama == null)
             {
-                ollama = gameObject.AddComponent<OllamaInterpreter>();
+                ollama = gameObject.AddComponent<OllamaService>();
             }
 
-            ollama.Configure("http://localhost:11434/api/generate", ollamaModel);
+            ollama.FlavourHold = () => InputGate.PanelOpen || (instruct != null && instruct.IsInterpreting);
             return ollama;
+        }
+
+        private void SetUpFlavour()
+        {
+            flavourService = gameObject.GetComponent<FlavourService>();
+            if (flavourService == null)
+            {
+                flavourService = gameObject.AddComponent<FlavourService>();
+            }
+
+            flavourService.SetBackend(new OllamaFlavourBackend(EnsureOllama()));
+            stall.Flavour = flavourService;
+            companion.Flavour = flavourService;
+            companion.Lexicon = new AlienLexicon(companion.Knowledge);
+            companion.ShiftNumber = () => ctx != null && ctx.Profile != null ? ctx.Profile.shiftNumber : 1;
+
+            FeatureFlags.Changed += ConnectFlavourIfNeeded;
+            ConnectFlavourIfNeeded();
+        }
+
+        /// <summary>With typed orders off, the model is only contacted once flavour is switched on.</summary>
+        private void ConnectFlavourIfNeeded()
+        {
+            if (FeatureFlags.Flavour && ollama != null && ollama.Status == LlmStatus.Disabled)
+            {
+                ollama.Configure(ollamaUrl, ollamaModel);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            FeatureFlags.Changed -= ConnectFlavourIfNeeded;
+        }
+
+        private void OnLlmStatusChanged(LlmStatus status)
+        {
+            if (hud != null && hud.Coach != null)
+            {
+                hud.Coach.SetSimpleHearing(status == LlmStatus.Offline || status == LlmStatus.ModelMissing);
+            }
         }
 
         private void WireInterface()
@@ -178,17 +306,146 @@ namespace GroundingGame.Core
             vocabularyPanel.Initialize(ctx);
             debrief.Initialize(ctx);
             pauseMenu.Initialize(ctx);
+            CreateBrainView();
+            CreatePhaseTwoCards();
+            instructPrompt.BindVoice(ctx.Whisper, () => FeatureFlags.Voice);
 
             teach.TeachPromptRequested += OpenTeachPrompt;
             instruct.InstructPromptRequested += OpenInstructPrompt;
-            instruct.StructuredInputRequested += OpenStructuredPrompt;
+            instruct.FreeTextInterpreted += OpenStructuredPrompt;
 
             stall.ShiftEnded += debrief.Show;
             stall.ShiftStarted += OnShiftStarted;
+            stall.DeliveryJudged += OnDeliveryJudged;
             debrief.ContinueRequested += OnContinueToNextShift;
+            companion.ClarificationNeeded += OnClarificationNeeded;
+            if (ctx.Care != null)
+            {
+                ctx.Care.ProposalReady += OnCareProposal;
+            }
 
             pauseMenu.VocabularyRequested += vocabularyPanel.Open;
             pauseMenu.NewGameRequested += OnNewGame;
+        }
+
+        /// <summary>Built at runtime under the pause menu's layer, so the scene file stays as it is.</summary>
+        private void CreateBrainView()
+        {
+            GameObject layer = UiFactory.Node(pauseMenu.transform.parent, "BrainView");
+            UiFactory.Stretch(layer.GetComponent<RectTransform>());
+            layer.transform.SetSiblingIndex(pauseMenu.transform.GetSiblingIndex());
+
+            BrainView view = layer.AddComponent<BrainView>();
+            view.Initialize(ctx);
+            ctx.Brain = view;
+        }
+
+        private void CreatePhaseTwoCards()
+        {
+            Transform parent = pauseMenu.transform.parent;
+            GameObject choicesGo = UiFactory.Node(parent, "ChoiceCard");
+            UiFactory.Stretch(choicesGo.GetComponent<RectTransform>());
+            choicesGo.transform.SetSiblingIndex(pauseMenu.transform.GetSiblingIndex());
+            ctx.Choices = choicesGo.AddComponent<ChoiceCard>();
+
+            GameObject contradictionGo = UiFactory.Node(hud.transform, "ContradictionCard");
+            UiFactory.Stretch(contradictionGo.GetComponent<RectTransform>());
+            ctx.Contradictions = contradictionGo.AddComponent<ContradictionCard>();
+        }
+
+        private void OnClarificationNeeded(ClarificationAsk ask)
+        {
+            if (ctx.Choices == null || ask == null)
+            {
+                companion.ResolveClarificationForTests(ask != null ? ask.first : GeneralizationAxis.Exact);
+                return;
+            }
+
+            ctx.Choices.Show(
+                "Zib is unsure",
+                ask.prompt,
+                LabelAxis(ask.first),
+                LabelAxis(ask.second),
+                () => ask.Choose(ask.first),
+                () => ask.Choose(ask.second),
+                () => ask.Choose(ask.first));
+        }
+
+        private static string LabelAxis(GeneralizationAxis axis)
+        {
+            switch (axis)
+            {
+                case GeneralizationAxis.Color: return "colour";
+                case GeneralizationAxis.Shape: return "shape";
+                case GeneralizationAxis.Size: return "size";
+                case GeneralizationAxis.Category: return "kind";
+                default: return "exact item";
+            }
+        }
+
+        private void OnCareProposal(CareProposal proposal, CareSituation situation, System.Action<HandlingAction> continueWith)
+        {
+            if (ctx.Choices == null || proposal == null)
+            {
+                continueWith(proposal != null ? proposal.action : HandlingAction.Normal);
+                return;
+            }
+
+            HandlingAction alt = proposal.action == HandlingAction.Slow ? HandlingAction.Cradle : HandlingAction.Slow;
+            ctx.Choices.Show(
+                "Handle with care?",
+                proposal.rationale + " Suggested: " + proposal.action + " (" + proposal.confidence + ").",
+                proposal.action.ToString(),
+                alt.ToString(),
+                () =>
+                {
+                    ctx.Care.Remember(situation, proposal.action, true);
+                    continueWith(proposal.action);
+                },
+                () =>
+                {
+                    ctx.Care.Remember(situation, alt, true);
+                    continueWith(alt);
+                },
+                () => continueWith(proposal.action));
+        }
+
+        private void OnDeliveryJudged(DeliveryAttempt attempt, Customer customer, bool correct, ConsequenceEvent consequence)
+        {
+            if (attempt == null || companion == null || companion.Bluffs == null)
+            {
+                return;
+            }
+
+            companion.Bluffs.MarkJudged(attempt.word, correct);
+            if (!FeatureFlags.Bluffing || companion.Bluffs.Last == null ||
+                !string.Equals(companion.Bluffs.Last.word, attempt.word, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            string wanted = null;
+            if (customer != null && customer.Order != null && customer.Order.acceptableObjectIds != null &&
+                customer.Order.acceptableObjectIds.Length > 0)
+            {
+                InteractableObject stock = WorldRegistry.Find(customer.Order.acceptableObjectIds[0]);
+                wanted = stock != null ? GuessEvidence.Phrase(stock.Descriptor) : customer.Order.acceptableObjectIds[0];
+            }
+
+            string card = companion.Bluffs.ContradictionCard(wanted);
+            if (string.IsNullOrEmpty(card))
+            {
+                return;
+            }
+
+            if (ctx.Contradictions != null)
+            {
+                ctx.Contradictions.Show(card);
+            }
+            else
+            {
+                companion.Hint(card);
+            }
         }
 
         private void WireGameplay()
@@ -326,25 +583,30 @@ namespace GroundingGame.Core
         {
             string word = WaitingWord();
             instruct.HintWord = word;
-            if (!(instruct.Interpreter is OllamaInterpreter))
-            {
-                OpenStructuredPrompt(new ActionProposal { targetWord = word });
-                return;
-            }
-            string placeholder = string.IsNullOrEmpty(word) ? "fetch the ..." : "fetch the " + word;
+            ActionProposal heard = instruct.TakePendingHeard();
+            OpenStructuredPrompt(heard ?? new ActionProposal { targetWord = word });
+        }
+
+        /// <summary>The optional F2 mode: type the order, then review what was understood in the selector.</summary>
+        private void OpenTypedPrompt(ActionProposal draft)
+        {
+            string word = instruct.HintWord;
+            string placeholder = string.IsNullOrEmpty(word) ? "bring the ... to customer 1" : "bring the " + word;
             instructPrompt.Open(
                 "give an order",
-                "What should it deliver?",
+                "Say it in your own words",
                 BuildInstructSubtitle(word),
                 placeholder,
                 UiTheme.Amber,
-                instruct.SubmitInstruction,
+                instruct.SubmitFreeText,
                 instruct.CancelPrompt,
-                () => OpenStructuredPrompt(new ActionProposal { targetWord = word }));
+                () => OpenStructuredPrompt(draft));
         }
 
         private void OpenStructuredPrompt(ActionProposal draft)
         {
+            bool typed = draft.source == InputSource.Typed;
+
             var targets = new List<string>(ctx.Knowledge.Words);
             targets.Sort(System.StringComparer.OrdinalIgnoreCase);
             targets.Insert(0, "ANY");
@@ -379,23 +641,87 @@ namespace GroundingGame.Core
                 slots.Add(slot);
             }
 
-            int targetIndex = targets.IndexOf(ConceptMatcher.Normalize(draft.targetWord));
+            string parsedTarget = ConceptMatcher.Normalize(draft.targetWord);
+
+            // A typed word the alien was never taught stays selectable: it will borrow a similar
+            // word or go for something salient, which is the point of the lesson.
+            if (typed && draft.failureReason == InterpretFailure.None && !draft.anyTarget &&
+                parsedTarget.Length > 0 && !targets.Contains(parsedTarget))
+            {
+                targets.Insert(1, parsedTarget);
+            }
+
+            int targetIndex = typed && draft.anyTarget ? 0 : targets.IndexOf(parsedTarget);
             int colorIndex = colors.FindIndex(color =>
                 string.Equals(color, draft.color, System.StringComparison.OrdinalIgnoreCase));
-            int defaultRecipientSlot = waitingCount == 1 ? firstWaitingSlot : draft.recipientSlot;
+            bool heardWaitingSlot = typed && draft.recipientSlot != 0 && stall.WaitingInSlot(draft.recipientSlot) != null;
+            int defaultRecipientSlot = heardWaitingSlot
+                ? draft.recipientSlot
+                : waitingCount == 1 ? firstWaitingSlot : draft.recipientSlot;
             int slotIndex = slots.IndexOf(defaultRecipientSlot);
-            instructPrompt.OpenChoices("Fetch an item and deliver it. Add details to narrow the choice.",
+            int[] indices = { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) };
+            int[] prefilled = (int[])indices.Clone();
+
+            instructPrompt.OpenChoices(
+                typed ? HeardSummary(draft) : "Fetch an item and deliver it. Add details to narrow the choice.",
                 new[] { targets.ToArray(), colors.ToArray(), recipients.ToArray() },
-                new[] { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) },
-                indices => instruct.SubmitProposal(new ActionProposal
+                indices,
+                chosen => instruct.SubmitProposal(new ActionProposal
                 {
                     actionType = GameActionType.Fetch,
-                    targetWord = indices[0] == 0 ? null : targets[indices[0]],
-                    anyTarget = indices[0] == 0,
-                    color = indices[1] == 0 ? null : colors[indices[1]],
-                    recipientSlot = slots[indices[2]]
+                    targetWord = chosen[0] == 0 ? null : targets[chosen[0]],
+                    anyTarget = chosen[0] == 0,
+                    color = chosen[1] == 0 ? null : colors[chosen[1]],
+                    recipientSlot = slots[chosen[2]],
+                    source = typed ? InputSource.Typed : InputSource.Structured,
+                    editedAfterParse = typed && !SameChoices(prefilled, chosen)
                 }),
-                instruct.CancelPrompt);
+                instruct.CancelPrompt,
+                instruct.FreeTextAvailable ? () => OpenTypedPrompt(draft) : (System.Action)null);
+        }
+
+        private static bool SameChoices(int[] a, int[] b)
+        {
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Shows the player what the model took from their sentence, separately from what the alien
+        /// will then decide the words mean.
+        /// </summary>
+        private string HeardSummary(ActionProposal heard)
+        {
+            switch (heard.failureReason)
+            {
+                case InterpretFailure.TimedOut:
+                    return "It took too long to think, so choose the order here. ENTER sends.";
+                case InterpretFailure.BackendUnavailable:
+                    return "The local helper is offline, so choose the order here. ENTER sends.";
+                case InterpretFailure.None:
+                    break;
+                default:
+                    return "It did not hear an order in \"" + heard.rawText + "\". Choose it here.";
+            }
+
+            string target = heard.anyTarget || string.IsNullOrEmpty(heard.targetWord) ? "ANY item" : heard.targetWord;
+            string color = string.IsNullOrEmpty(heard.color) ? "ANY color" : heard.color.ToUpperInvariant();
+            string customer = heard.recipientSlot == 0 ? "ANY customer" : "Customer " + heard.recipientSlot;
+            string line = "It heard: " + target + "  ·  " + color + "  ·  " + customer + ". ENTER sends, 1–3 adjusts.";
+
+            if (heard.recipientSlot != 0 && stall.WaitingInSlot(heard.recipientSlot) == null)
+            {
+                line += " Customer " + heard.recipientSlot + " is not waiting.";
+            }
+
+            return line;
         }
 
         private string BuildInstructSubtitle(string word)
@@ -451,37 +777,11 @@ namespace GroundingGame.Core
             return ctx.Knowledge.Knows(waiting.Order.requestedWord) ? null : waiting.Order.requestedWord;
         }
 
-        private bool hearingHooked;
-
         private void OnShiftStarted(ShiftDefinition shift)
         {
-            if (!useLocalLlm)
+            if (llm != null)
             {
-                instruct.SetInterpreter(new RuleBasedInterpreter());
-                return;
-            }
-
-            var ollama = gameObject.GetComponent<OllamaInterpreter>();
-            if (ollama == null)
-            {
-                ollama = gameObject.AddComponent<OllamaInterpreter>();
-            }
-
-            ollama.Configure("http://localhost:11434/api/generate", ollamaModel);
-            if (!hearingHooked)
-            {
-                ollama.FellBack += OnSimpleHearing;
-                hearingHooked = true;
-            }
-
-            instruct.SetInterpreter(ollama);
-        }
-
-        private void OnSimpleHearing()
-        {
-            if (hud != null && hud.Coach != null)
-            {
-                hud.Coach.NoteSimpleHearing();
+                llm.KeepWarm();
             }
         }
 

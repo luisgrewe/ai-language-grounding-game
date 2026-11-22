@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GroundingGame.Core;
+using GroundingGame.Voice;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -27,11 +28,16 @@ namespace GroundingGame.UI
 
         private Action<string> onConfirm;
         private Action onCancel;
-        private Action onSwitchToChoices;
+        private Action onSwitchMode;
         private bool open;
         private RectTransform choices;
         private readonly List<Action> cycleChoice = new List<Action>();
         private Action onStructuredConfirm;
+        private WhisperClient whisper;
+        private Func<bool> voiceEnabled;
+        private bool voiceArmed;
+        private float voiceHoldStarted;
+        private const float VoiceArmSeconds = 0.28f;
 
         public string SelectedTarget { get; private set; }
 
@@ -78,6 +84,8 @@ namespace GroundingGame.UI
 
             subtitleLabel = UiFactory.Label(card, "Subtitle", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.TopLeft, UiTheme.Dim);
             UiFactory.Place(subtitleLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -126f), new Vector2(-32f, -84f));
+            UiFactory.FitOneLine(titleLabel, UiTheme.SizeHeading);
+            UiFactory.FitWrapped(subtitleLabel, 11f);
 
             field = UiFactory.Field(card, "Field", "type a word...");
             UiFactory.Place(
@@ -89,6 +97,103 @@ namespace GroundingGame.UI
 
             hintLabel = UiFactory.Label(card, "Hint", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.BottomLeft, UiTheme.Faint, FontStyles.Normal, 3f, false);
             UiFactory.Place(hintLabel.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(32f, 24f), new Vector2(-32f, 48f));
+            UiFactory.FitOneLine(hintLabel, 9f);
+        }
+
+        public RectTransform Card { get { return card; } }
+
+        public TextMeshProUGUI TitleLabel { get { return titleLabel; } }
+
+        public TextMeshProUGUI SubtitleLabel { get { return subtitleLabel; } }
+
+        public TextMeshProUGUI HintLabel { get { return hintLabel; } }
+
+        public TMP_InputField Field { get { return field; } }
+
+        /// <summary>Hold V while the free-text order box is open to dictate into it.</summary>
+        public void BindVoice(WhisperClient client, Func<bool> enabled)
+        {
+            if (whisper != null)
+            {
+                whisper.Transcribed -= OnVoiceTranscript;
+                whisper.Failed -= OnVoiceFailed;
+            }
+
+            whisper = client;
+            voiceEnabled = enabled;
+            if (whisper != null)
+            {
+                whisper.Transcribed += OnVoiceTranscript;
+                whisper.Failed += OnVoiceFailed;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (whisper == null)
+            {
+                return;
+            }
+
+            whisper.Transcribed -= OnVoiceTranscript;
+            whisper.Failed -= OnVoiceFailed;
+        }
+
+        private void OnVoiceTranscript(string text)
+        {
+            if (!open || field == null || string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            field.text = text.Trim();
+            field.caretPosition = field.text.Length;
+            hintLabel.text = "voice → edit if needed, then ENTER";
+            field.ActivateInputField();
+            field.Select();
+        }
+
+        private void OnVoiceFailed(string error)
+        {
+            if (!open || hintLabel == null)
+            {
+                return;
+            }
+
+            hintLabel.text = string.IsNullOrEmpty(error)
+                ? "voice failed — type instead, then ENTER"
+                : "voice failed (" + error + ") — type, then ENTER";
+            if (field != null)
+            {
+                field.ActivateInputField();
+                field.Select();
+            }
+        }
+
+        public void Prefill(string text)
+        {
+            if (field != null)
+            {
+                field.text = text ?? string.Empty;
+            }
+        }
+
+        /// <summary>The labels of the choice buttons currently shown, for layout checks.</summary>
+        public List<TextMeshProUGUI> ChoiceLabels
+        {
+            get
+            {
+                var labels = new List<TextMeshProUGUI>();
+                if (choices != null && choices.gameObject.activeSelf)
+                {
+                    foreach (TextMeshProUGUI label in choices.GetComponentsInChildren<TextMeshProUGUI>())
+                    {
+                        labels.Add(label);
+                    }
+                }
+
+                return labels;
+            }
         }
 
         public void Open(
@@ -101,9 +206,15 @@ namespace GroundingGame.UI
             Action cancel,
             Action switchToChoices = null)
         {
+            // Reopening a live panel would keep the previous mode's buttons and Enter action.
+            if (open)
+            {
+                CloseImmediate(true);
+            }
+
             onConfirm = confirm;
             onCancel = cancel;
-            onSwitchToChoices = switchToChoices;
+            onSwitchMode = switchToChoices;
 
             eyebrowLabel.text = eyebrow.ToUpperInvariant();
             eyebrowLabel.color = accent;
@@ -112,9 +223,19 @@ namespace GroundingGame.UI
 
             titleLabel.text = title;
             subtitleLabel.text = subtitle;
-            hintLabel.text = switchToChoices == null
-                ? "ENTER  confirm        ESC  cancel"
-                : "ENTER  send        F2  use choices        ESC  cancel";
+            bool showVoiceHint = voiceEnabled != null && voiceEnabled() && whisper != null;
+            if (switchToChoices == null)
+            {
+                hintLabel.text = showVoiceHint
+                    ? "ENTER  confirm        hold V  talk        ESC  cancel"
+                    : "ENTER  confirm        ESC  cancel";
+            }
+            else
+            {
+                hintLabel.text = showVoiceHint
+                    ? "ENTER  send        hold V  talk        F2  choices        ESC  cancel"
+                    : "ENTER  send        F2  use choices        ESC  cancel";
+            }
 
             if (field.placeholder != null)
             {
@@ -142,12 +263,16 @@ namespace GroundingGame.UI
             field.Select();
         }
 
-        public void OpenChoices(string subtitle, string[][] options, int[] indices, Action<int[]> confirm, Action cancel)
+        public void OpenChoices(string subtitle, string[][] options, int[] indices, Action<int[]> confirm, Action cancel,
+            Action switchToText = null)
         {
             Open("give an order", "Build an instruction", subtitle, "", UiTheme.Amber, null, cancel);
+            onSwitchMode = switchToText;
             field.DeactivateInputField();
             field.gameObject.SetActive(false);
-            hintLabel.text = "1–3  change choices        ENTER  send        ESC  cancel";
+            hintLabel.text = switchToText == null
+                ? "1–3  change choices        ENTER  send        ESC  cancel"
+                : "1–3  change choices        ENTER  send        F2  type it        ESC  cancel";
 
             if (choices == null)
             {
@@ -170,6 +295,8 @@ namespace GroundingGame.UI
                     new Vector2((float)(i + 1) / options.Length, 1f),
                     new Vector2(3f, 0f), new Vector2(-3f, 0f));
                 var label = button.GetComponentInChildren<TextMeshProUGUI>();
+                UiFactory.Stretch(label.rectTransform, 8f);
+                UiFactory.FitOneLine(label, 9f);
                 Action cycle = () =>
                 {
                     indices[row] = (indices[row] + 1) % options[row].Length;
@@ -202,9 +329,9 @@ namespace GroundingGame.UI
                 return;
             }
 
-            if (onSwitchToChoices != null && keyboard.f2Key.wasPressedThisFrame)
+            if (onSwitchMode != null && keyboard.f2Key.wasPressedThisFrame)
             {
-                Action switchMode = onSwitchToChoices;
+                Action switchMode = onSwitchMode;
                 CloseImmediate(true);
                 switchMode();
                 return;
@@ -220,6 +347,43 @@ namespace GroundingGame.UI
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
             {
                 Confirm();
+                return;
+            }
+
+            bool voiceOn = voiceEnabled != null && voiceEnabled() && whisper != null && onConfirm != null &&
+                           (choices == null || !choices.gameObject.activeSelf);
+            if (voiceOn && keyboard.vKey.isPressed)
+            {
+                // Delay arming so typing words with a "v" (deliver, move, …) does not start the mic.
+                if (!voiceArmed)
+                {
+                    if (voiceHoldStarted <= 0f)
+                    {
+                        voiceHoldStarted = Time.unscaledTime;
+                    }
+                    else if (Time.unscaledTime - voiceHoldStarted >= VoiceArmSeconds)
+                    {
+                        voiceArmed = true;
+                        if (field != null)
+                        {
+                            field.text = (field.text ?? string.Empty).TrimEnd('v', 'V');
+                            field.DeactivateInputField();
+                        }
+
+                        hintLabel.text = "listening… release V";
+                        whisper.BeginHold();
+                    }
+                }
+            }
+            else
+            {
+                voiceHoldStarted = 0f;
+                if (voiceArmed)
+                {
+                    voiceArmed = false;
+                    hintLabel.text = "transcribing…";
+                    whisper.EndHold();
+                }
             }
         }
 
@@ -263,6 +427,14 @@ namespace GroundingGame.UI
 
         public void CloseImmediate(bool releaseGate)
         {
+            if (voiceArmed && whisper != null)
+            {
+                voiceArmed = false;
+                whisper.CancelHold();
+            }
+
+            voiceHoldStarted = 0f;
+
             if (backdropRect != null)
             {
                 backdropRect.gameObject.SetActive(false);
@@ -290,7 +462,7 @@ namespace GroundingGame.UI
             onStructuredConfirm = null;
             onConfirm = null;
             onCancel = null;
-            onSwitchToChoices = null;
+            onSwitchMode = null;
 
             if (open && releaseGate)
             {

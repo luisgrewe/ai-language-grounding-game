@@ -24,15 +24,26 @@ namespace GroundingGame.UI
         private Image tail;
         private TextMeshProUGUI eyebrow;
         private TextMeshProUGUI line;
+        private TextMeshProUGUI subtitle;
 
         private Transform anchor;
         private Camera viewCamera;
         private CompanionBrain bound;
 
-        /// <summary>Null for an overlay canvas, which is what screen-point maths expects there.</summary>
-        private Camera uiCamera;
+        private Canvas canvas;
 
-        private readonly Queue<(string text, SpeechTone tone)> pending = new();
+        /// <summary>Null for an overlay canvas, which is what screen-point maths expects there.</summary>
+        private Camera UiCamera
+        {
+            get { return canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null; }
+        }
+
+        private const float MaxLineHeight = 132f;
+        private const float MaxGlossHeight = 64f;
+        private const string TranslatorPrefix = "Earth translator: ";
+
+        private readonly Queue<(string text, SpeechTone tone, string gloss, bool rich, string label)> pending = new();
+        private string shownGloss;
         private float holdRemaining;
         private float revealed;
         private int totalCharacters;
@@ -42,10 +53,7 @@ namespace GroundingGame.UI
             Build();
             card.gameObject.SetActive(false);
 
-            Canvas canvas = GetComponentInParent<Canvas>();
-            uiCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
-                ? canvas.worldCamera
-                : null;
+            canvas = GetComponentInParent<Canvas>();
         }
 
         private void Build()
@@ -80,6 +88,13 @@ namespace GroundingGame.UI
 
             line = UiFactory.Label(card, "Line", string.Empty, UiTheme.SizeBody, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold);
             UiFactory.Place(line.rectTransform, Vector2.zero, Vector2.one, new Vector2(20f, 12f), new Vector2(-20f, -28f));
+            UiFactory.FitWrapped(line, UiTheme.SizeTiny);
+
+            subtitle = UiFactory.Label(card, "Subtitle", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.BottomLeft, UiTheme.Dim, FontStyles.Italic);
+            subtitle.richText = false;
+            UiFactory.Place(subtitle.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(20f, 12f), new Vector2(-20f, 12f));
+            UiFactory.FitWrapped(subtitle, 11f);
+            subtitle.gameObject.SetActive(false);
         }
 
         public void Bind(CompanionBrain companion, Camera camera)
@@ -89,6 +104,7 @@ namespace GroundingGame.UI
             if (bound != null)
             {
                 bound.Spoke -= Say;
+                bound.SpokeWithGist -= SayInOwnWords;
             }
 
             bound = companion;
@@ -97,6 +113,7 @@ namespace GroundingGame.UI
             if (bound != null)
             {
                 bound.Spoke += Say;
+                bound.SpokeWithGist += SayInOwnWords;
             }
         }
 
@@ -105,10 +122,67 @@ namespace GroundingGame.UI
             if (bound != null)
             {
                 bound.Spoke -= Say;
+                bound.SpokeWithGist -= SayInOwnWords;
             }
         }
 
         public void Say(string text, SpeechTone tone)
+        {
+            Enqueue(text, tone, null, false, bound != null ? bound.SpeechLabel : null);
+        }
+
+        /// <summary>
+        /// A line in taught words only. Its rich text is trusted because every word in it came from the
+        /// alien's checked lexicon; the English meaning goes underneath as plain text.
+        /// </summary>
+        public void SayInOwnWords(string text, string gloss, SpeechTone tone)
+        {
+            Enqueue(text, tone, gloss, true, bound != null ? bound.SpeechLabel : null);
+        }
+
+        /// <summary>The line on screen and the English under it, for tests and screenshots.</summary>
+        public string Showing
+        {
+            get { return card != null && card.gameObject.activeSelf ? line.text : null; }
+        }
+
+        public string ShowingGloss
+        {
+            get { return card != null && card.gameObject.activeSelf && subtitle.gameObject.activeSelf ? shownGloss : null; }
+        }
+
+        public string ShowingLabel
+        {
+            get { return card != null && card.gameObject.activeSelf ? eyebrow.text : null; }
+        }
+
+        public RectTransform Card { get { return card; } }
+
+        public TextMeshProUGUI LineLabel { get { return line; } }
+
+        public TextMeshProUGUI SubtitleLabel { get { return subtitle; } }
+
+        /// <summary>Skips the typing effect, so a layout check sees the whole line.</summary>
+        public void RevealAll()
+        {
+            revealed = totalCharacters;
+            if (line != null)
+            {
+                line.maxVisibleCharacters = int.MaxValue;
+            }
+        }
+
+        /// <summary>Drops the line on screen and everything still waiting.</summary>
+        public void Clear()
+        {
+            pending.Clear();
+            if (card != null)
+            {
+                card.gameObject.SetActive(false);
+            }
+        }
+
+        private void Enqueue(string text, SpeechTone tone, string gloss, bool rich, string label)
         {
             if (string.IsNullOrEmpty(text) || line == null)
             {
@@ -117,14 +191,14 @@ namespace GroundingGame.UI
 
             if (card.gameObject.activeSelf)
             {
-                pending.Enqueue((text, tone));
+                pending.Enqueue((text, tone, gloss, rich, label));
                 return;
             }
 
-            ShowLine(text, tone);
+            ShowLine(text, tone, gloss, rich, label);
         }
 
-        private void ShowLine(string text, SpeechTone tone)
+        private void ShowLine(string text, SpeechTone tone, string gloss, bool rich, string label)
         {
             Color accent = AccentFor(tone);
 
@@ -132,15 +206,29 @@ namespace GroundingGame.UI
             glow.color = accent.Translucent(0.34f);
             tail.color = UiTheme.GlassDeep;
             eyebrow.color = accent;
-            eyebrow.text = LabelFor(tone);
+            eyebrow.text = string.IsNullOrEmpty(label) ? LabelFor(tone) : label;
 
             card.gameObject.SetActive(true);
-            line.richText = false;
+            line.richText = rich;
             line.text = text;
             line.maxVisibleCharacters = int.MaxValue;
             float width = Mathf.Min(500f, Mathf.Max(80f, ((RectTransform)card.parent).rect.width - 32f));
-            float height = line.GetPreferredValues(text, width - 40f, 0f).y + 40f;
-            card.sizeDelta = new Vector2(width, Mathf.Max(104f, height));
+            float height = Mathf.Min(MaxLineHeight, line.GetPreferredValues(text, width - 40f, 0f).y) + 40f;
+
+            bool glossed = !string.IsNullOrEmpty(gloss);
+            shownGloss = glossed ? gloss : null;
+            subtitle.gameObject.SetActive(glossed);
+            float glossHeight = 0f;
+            if (glossed)
+            {
+                string framed = TranslatorPrefix + gloss;
+                subtitle.text = framed;
+                glossHeight = Mathf.Min(MaxGlossHeight, subtitle.GetPreferredValues(framed, width - 40f, 0f).y) + 8f;
+                subtitle.rectTransform.offsetMax = new Vector2(-20f, 12f + glossHeight);
+            }
+
+            line.rectTransform.offsetMin = new Vector2(20f, 12f + glossHeight);
+            card.sizeDelta = new Vector2(width, Mathf.Max(104f, height + glossHeight));
             line.ForceMeshUpdate();
             totalCharacters = line.textInfo.characterCount;
             revealed = 0f;
@@ -202,7 +290,7 @@ namespace GroundingGame.UI
                     if (pending.Count > 0)
                     {
                         var next = pending.Dequeue();
-                        ShowLine(next.text, next.tone);
+                        ShowLine(next.text, next.tone, next.gloss, next.rich, next.label);
                     }
                     else
                     {
@@ -237,7 +325,7 @@ namespace GroundingGame.UI
             }
 
             Vector2 local;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screenPoint, uiCamera, out local))
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screenPoint, UiCamera, out local))
             {
                 return;
             }

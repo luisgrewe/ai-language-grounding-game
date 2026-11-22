@@ -2,7 +2,9 @@ using System.Collections.Generic;
 using System.Text;
 using GroundingGame.Companion;
 using GroundingGame.Core;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
+using GroundingGame.Persistence;
 using GroundingGame.Stall;
 using GroundingGame.Teaching;
 using GroundingGame.World;
@@ -38,6 +40,8 @@ namespace GroundingGame.UI
             public float height;
         }
 
+        private const float MaxToastHeight = 132f;
+
         private GameContext ctx;
         private Camera viewCamera;
 
@@ -59,6 +63,7 @@ namespace GroundingGame.UI
         private RectTransform guessOverlay;
         private Image stateChip;
         private TextMeshProUGUI vocabLabel;
+        private TextMeshProUGUI speechLabel;
         private Image claimsBar;
         private Image actualBar;
         private TextMeshProUGUI claimsValue;
@@ -130,6 +135,7 @@ namespace GroundingGame.UI
             ctx.Instruct.Notice += PushToast;
 
             ctx.Companion.StateChanged += SetStateChip;
+            ctx.Companion.Hinted += PushToast;
             ctx.Carry.CarriedChanged += OnCarriedChanged;
             ctx.Knowledge.WordCorrected += OnWordSharpened;
             ctx.Knowledge.HypothesisNarrowed += OnWordSharpened;
@@ -220,6 +226,7 @@ namespace GroundingGame.UI
 
             creditsLabel = UiFactory.Label(card, "Credits", "0", UiTheme.SizeDisplay, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, -1f, false);
             UiFactory.Place(creditsLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -96f), new Vector2(-24f, -34f));
+            UiFactory.FitOneLine(creditsLabel, UiTheme.SizeHeading);
 
             TextMeshProUGUI unit = UiFactory.Label(card, "Unit", "cr", UiTheme.SizeSmall, TextAlignmentOptions.BottomLeft, UiTheme.Amber, FontStyles.Bold, 2f, false);
             UiFactory.Place(unit.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(24f, -92f), new Vector2(-24f, -66f));
@@ -227,6 +234,7 @@ namespace GroundingGame.UI
 
             shiftLabel = UiFactory.Label(card, "Shift", "Shift 1", UiTheme.SizeTiny, TextAlignmentOptions.BottomLeft, UiTheme.Dim, FontStyles.Bold, 3f, false);
             UiFactory.Place(shiftLabel.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(24f, 26f), new Vector2(-24f, 46f));
+            UiFactory.FitOneLine(shiftLabel, 9f);
 
             reputationBar = UiFactory.Bar(card, "Reputation", UiTheme.Green, 5);
             UiFactory.Place(reputationBar.transform.parent.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(24f, 14f), new Vector2(-24f, 22f));
@@ -243,7 +251,7 @@ namespace GroundingGame.UI
                 UiTheme.Cyan.Translucent(0.14f),
                 24f);
 
-            UiFactory.Pin(card, new Vector2(1f, 1f), new Vector2(330f, 210f), new Vector2(28f, 24f));
+            UiFactory.Pin(card, new Vector2(1f, 1f), new Vector2(330f, 226f), new Vector2(28f, 24f));
 
             UiFactory.Place(
                 UiFactory.Eyebrow(card, "Eyebrow", "assistant", UiTheme.Cyan).rectTransform,
@@ -260,13 +268,20 @@ namespace GroundingGame.UI
 
             vocabLabel = UiFactory.Label(card, "Vocab", "0 words taught", UiTheme.SizeHeading, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
             UiFactory.Place(vocabLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(24f, -72f), new Vector2(-24f, -40f));
+            UiFactory.FitOneLine(vocabLabel, UiTheme.SizeSmall);
+
+            speechLabel = UiFactory.Label(card, "Speech", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.TopLeft, UiTheme.Dim, FontStyles.Normal, 1f, false);
+            UiFactory.Place(speechLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(24f, -94f), new Vector2(-24f, -76f));
+            UiFactory.FitOneLine(speechLabel, 10f);
+            speechLabel.gameObject.SetActive(false);
 
             // The signature readout: what it claims, stacked directly over what it delivers.
-            claimsValue = BuildGaugeRow(card, "Claims", "it claims", UiTheme.Amber, -118f, out claimsBar);
-            actualValue = BuildGaugeRow(card, "Actual", "it achieves", UiTheme.Green, -158f, out actualBar);
+            claimsValue = BuildGaugeRow(card, "Claims", "it claims", UiTheme.Amber, -134f, out claimsBar);
+            actualValue = BuildGaugeRow(card, "Actual", "it achieves", UiTheme.Green, -174f, out actualBar);
 
             gapLabel = UiFactory.Label(card, "Gap", "not yet evaluated", UiTheme.SizeSmall, TextAlignmentOptions.BottomLeft, UiTheme.Dim, FontStyles.Bold, 1f, false);
             UiFactory.Place(gapLabel.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(24f, 14f), new Vector2(-24f, 40f));
+            UiFactory.FitOneLine(gapLabel, UiTheme.SizeTiny);
         }
 
         private TextMeshProUGUI BuildGaugeRow(RectTransform parent, string name, string caption, Color color, float top, out Image bar)
@@ -276,6 +291,7 @@ namespace GroundingGame.UI
 
             TextMeshProUGUI value = UiFactory.Label(parent, name + "Value", "--", UiTheme.SizeSmall, TextAlignmentOptions.TopRight, color, FontStyles.Bold, 0f, false);
             UiFactory.Place(value.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(24f, top + 6f), new Vector2(-24f, top + 24f));
+            UiFactory.FitOneLine(value, 10f);
 
             bar = UiFactory.Bar(parent, name + "Bar", color, 4);
             UiFactory.Place(bar.transform.parent.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(24f, top - 2f), new Vector2(-24f, top + 5f));
@@ -546,6 +562,17 @@ namespace GroundingGame.UI
         {
             int count = ctx.Knowledge != null ? ctx.Knowledge.Count : 0;
             vocabLabel.text = count == 1 ? "1 word taught" : count + " words taught";
+            bool tiered = FeatureFlags.TaughtWordsSpeech && ctx.Companion != null && ctx.Companion.Lexicon != null;
+            if (speechLabel.gameObject.activeSelf != tiered)
+            {
+                speechLabel.gameObject.SetActive(tiered);
+            }
+
+            if (tiered)
+            {
+                int tier = ctx.Companion.Lexicon.Tier;
+                speechLabel.text = "Speech: T" + tier + " (" + AlienLexicon.TierName(tier) + ")";
+            }
 
             ConfidenceModel confidence = ctx.Companion != null ? ctx.Companion.Confidence : null;
             if (confidence == null)
@@ -745,8 +772,9 @@ namespace GroundingGame.UI
             TextMeshProUGUI label = UiFactory.Label(card, "Label", message, UiTheme.SizeSmall, TextAlignmentOptions.Left, UiTheme.Ink);
             UiFactory.Stretch(label.rectTransform, 14f);
 
-            label.ForceMeshUpdate();
-            float height = Mathf.Max(44f, label.preferredHeight + 28f);
+            float preferred = label.GetPreferredValues(message, toastColumn.rect.width - 28f, 0f).y;
+            float height = Mathf.Clamp(preferred + 28f, 44f, MaxToastHeight);
+            UiFactory.FitWrapped(label, 11f);
             UiFactory.SizeHint(card.gameObject, height);
 
             CanvasGroup group = UiFactory.Group(card.gameObject);

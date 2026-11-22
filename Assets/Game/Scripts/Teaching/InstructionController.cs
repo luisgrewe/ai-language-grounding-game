@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using GroundingGame.Companion;
 using GroundingGame.Core;
 using GroundingGame.Knowledge;
@@ -11,24 +12,43 @@ using UnityEngine.InputSystem;
 namespace GroundingGame.Teaching
 {
     /// <summary>
-    /// Giving the alien an order. The interpreter turns free text into a structured proposal, which
-    /// is validated against the supported action set before the FSM is allowed to act. Swapping the
-    /// template parser for a local model changes nothing downstream.
+    /// Giving the alien an order. Orders are built in the structured selector; typing one (F2) only
+    /// fills the selector in, so the player always confirms what the model understood before the FSM
+    /// is allowed to act. Every proposal is validated against the supported action set here.
     /// </summary>
     public class InstructionController : MonoBehaviour
     {
+        [SerializeField] private float interpretTimeoutSeconds = 10f;
+
         private int requestVersion;
 
         public StallController Stall { get; set; }
-        public event Action<ActionProposal> StructuredInputRequested;
         private SessionMetrics metrics;
         private CompanionBrain companion;
-        private IInstructionInterpreter interpreter;
+        private IInstructionInterpreter freeText;
+        private readonly RuleBasedInterpreter templates = new RuleBasedInterpreter();
 
-        public IInstructionInterpreter Interpreter { get { return interpreter; } }
+        /// <summary>The interpreter behind typed orders, or null when typing is off.</summary>
+        public IInstructionInterpreter FreeText { get { return freeText; } }
+
+        public bool FreeTextAvailable { get { return freeText != null && freeText.IsReady; } }
+
+        public bool IsInterpreting { get; private set; }
+
+        /// <summary>What a typed order was understood as, waiting for the player to review it.</summary>
+        public ActionProposal PendingHeard { get; private set; }
+
+        public float InterpretTimeoutSeconds
+        {
+            get { return interpretTimeoutSeconds; }
+            set { interpretTimeoutSeconds = Mathf.Max(0.1f, value); }
+        }
 
         /// <summary>Raised when the player opens the instruct prompt.</summary>
         public event Action InstructPromptRequested;
+
+        /// <summary>Raised when a typed order has been read, or has failed to be, and can be reviewed.</summary>
+        public event Action<ActionProposal> FreeTextInterpreted;
 
         public event Action<ActionProposal> InstructionIssued;
 
@@ -40,12 +60,10 @@ namespace GroundingGame.Teaching
         public void Initialize(
             KnowledgeBase knowledgeBase,
             SessionMetrics sessionMetrics,
-            CompanionBrain brain,
-            IInstructionInterpreter instructionInterpreter)
+            CompanionBrain brain)
         {
             metrics = sessionMetrics;
             companion = brain;
-            interpreter = instructionInterpreter;
         }
 
         private void Update()
@@ -70,12 +88,13 @@ namespace GroundingGame.Teaching
         public void OpenPrompt()
         {
             requestVersion++;
+            IsInterpreting = false;
 
             if (Stall == null || Stall.FindWaiting() == null)
             {
                 if (companion != null)
                 {
-                    companion.Say("Wait until a customer reaches the counter.");
+                    companion.SayInstruction("Wait until a customer reaches the counter.");
                     companion.ReturnToFollow();
                 }
 
@@ -98,9 +117,20 @@ namespace GroundingGame.Teaching
             }
         }
 
-        public void SubmitInstruction(string text)
+        public ActionProposal TakePendingHeard()
         {
-            if (interpreter == null || companion == null)
+            ActionProposal heard = PendingHeard;
+            PendingHeard = null;
+            return heard;
+        }
+
+        /// <summary>
+        /// A typed order. Whatever happens (an answer, a timeout, no server, nonsense back) the result
+        /// comes back through <see cref="FreeTextInterpreted"/> so the player is never left waiting.
+        /// </summary>
+        public void SubmitFreeText(string text)
+        {
+            if (companion == null)
             {
                 return;
             }
@@ -112,27 +142,73 @@ namespace GroundingGame.Teaching
             }
 
             int version = ++requestVersion;
-            interpreter.Interpret(text, proposal =>
-            {
-                if (version == requestVersion && isActiveAndEnabled)
-                {
-                    if (proposal != null && proposal.failureReason == InterpretFailure.BackendUnavailable)
-                    {
-                        SetInterpreter(new RuleBasedInterpreter());
-                        StructuredInputRequested?.Invoke(proposal);
-                        return;
-                    }
+            IsInterpreting = true;
+            PendingHeard = null;
+            companion.EnterListening();
+            companion.Say("Hmm... let me work out what you meant.");
+            RaiseNotice("Thinking it over. Press T to choose instead.");
 
-                    SubmitProposal(proposal);
+            if (!FreeTextAvailable)
+            {
+                Finish(version, Fallback(text, InterpretFailure.BackendUnavailable));
+                return;
+            }
+
+            StartCoroutine(Watchdog(version, text));
+            freeText.Interpret(text, proposal =>
+                Finish(version, proposal ?? ActionProposal.Failed(text, InterpretFailure.UnparseableReply)));
+        }
+
+        private IEnumerator Watchdog(int version, string text)
+        {
+            yield return new WaitForSecondsRealtime(interpretTimeoutSeconds);
+            Finish(version, Fallback(text, InterpretFailure.TimedOut));
+        }
+
+        private ActionProposal Fallback(string text, InterpretFailure reason)
+        {
+            ActionProposal draft = templates.Parse(text);
+            draft.failureReason = reason;
+            return draft;
+        }
+
+        private void Finish(int version, ActionProposal proposal)
+        {
+            if (version != requestVersion || !isActiveAndEnabled)
+            {
+                return;
+            }
+
+            requestVersion++;
+            IsInterpreting = false;
+            proposal.source = InputSource.Typed;
+
+            if (metrics != null)
+            {
+                metrics.RecordInterpretation(proposal.failureReason, proposal.interpretSeconds);
+            }
+
+            if (InputGate.PanelOpen || Stall == null || Stall.FindWaiting() == null)
+            {
+                PendingHeard = proposal;
+                if (companion != null)
+                {
+                    companion.SayInstruction("I think I have it. Press T and I will show you.");
+                    companion.ReturnToFollow();
                 }
-            });
+
+                RaiseNotice("Press T to review the typed order.");
+                return;
+            }
+
+            FreeTextInterpreted?.Invoke(proposal);
         }
 
         public void SubmitProposal(ActionProposal proposal)
         {
             if (proposal == null || !proposal.IsActionable)
             {
-                companion.Say("That was not an instruction I can act on.");
+                companion.SayInstruction("That was not an instruction I can act on.");
                 companion.ReturnToFollow();
                 RaiseNotice("Try: fetch the " + (string.IsNullOrEmpty(HintWord) ? "lamp" : HintWord));
                 return;
@@ -187,6 +263,7 @@ namespace GroundingGame.Teaching
             if (metrics != null)
             {
                 metrics.instructionsIssued++;
+                metrics.RecordInstruction(proposal.source, proposal.editedAfterParse);
             }
 
             if (companion.Mischief != null && !proposal.anyTarget)
@@ -199,33 +276,40 @@ namespace GroundingGame.Teaching
                 InstructionIssued(proposal);
             }
 
+            companion.PendingSource = proposal.source;
             companion.BeginFetch(proposal.targetWord, proposal.color, recipient,
                 proposal.recipientAssumption, proposal.recipientSlot == 0);
         }
 
         private void Reject(string message)
         {
-            companion.Say(message);
+            bool hinted = companion.SpeaksInTaughtWords;
+            companion.SayInstruction(message);
             companion.ReturnToFollow();
-            RaiseNotice(message);
+            if (!hinted)
+            {
+                RaiseNotice(message);
+            }
         }
 
-        public void SetInterpreter(IInstructionInterpreter instructionInterpreter)
+        public void SetFreeTextInterpreter(IInstructionInterpreter interpreter)
         {
             requestVersion++;
-            interpreter = instructionInterpreter;
+            IsInterpreting = false;
+            freeText = interpreter;
         }
 
         public void CancelPrompt()
         {
             requestVersion++;
+            IsInterpreting = false;
             if (companion != null)
             {
                 companion.ReturnToFollow();
             }
         }
 
-        private void RaiseNotice(string message)
+        public void RaiseNotice(string message)
         {
             if (Notice != null)
             {

@@ -1,10 +1,13 @@
+using GroundingGame.Careful;
 using GroundingGame.Companion;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
 using GroundingGame.Language;
 using GroundingGame.Persistence;
 using GroundingGame.Player;
 using GroundingGame.Stall;
 using GroundingGame.Teaching;
+using GroundingGame.Voice;
 using GroundingGame.World;
 
 namespace GroundingGame.Core
@@ -33,5 +36,29 @@ namespace GroundingGame.Core
         public PlayerController PlayerRig;
 
         public IInstructionInterpreter Interpreter;
+
+        /// <summary>The shared connection to the local model, or null when nothing uses it.</summary>
+        public OllamaService Ollama;
+
+        /// <summary>Model-written lines for the alien; inactive whenever the flavour switch is off.</summary>
+        public FlavourService Flavour;
+
+        /// <summary>The alien's end-of-shift diary; writes nothing while the flavour switch is off.</summary>
+        public ShiftDiary Diary;
+
+        /// <summary>Careful-order proposals and examples.</summary>
+        public CareController Care;
+
+        /// <summary>Local whisper.cpp client for voice orders; may be offline.</summary>
+        public WhisperClient Whisper;
+
+        /// <summary>The F3 overlay; null until the interface is wired.</summary>
+        public UI.BrainView Brain;
+
+        /// <summary>Two-choice modal for clarifications and care proposals.</summary>
+        public UI.ChoiceCard Choices;
+
+        /// <summary>Shows why a bluff was wrong.</summary>
+        public UI.ContradictionCard Contradictions;
     }
 }
