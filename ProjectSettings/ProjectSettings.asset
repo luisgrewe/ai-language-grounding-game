@@ -575,7 +575,7 @@ PlayerSettings:
   enableCrashReportAPI: 0
   cameraUsageDescription: 
   locationUsageDescription: 
-  microphoneUsageDescription: 
+  microphoneUsageDescription: Stall 7 uses the microphone so you can hold V and speak delivery orders. Audio stays on this Mac and is sent only to the local whisper-server.
   bluetoothUsageDescription: 
   macOSTargetOSVersion: 12.0
   switchNMETAOverride: 

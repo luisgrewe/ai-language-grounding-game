@@ -22,6 +22,12 @@ namespace GroundingGame.Core
             get { return captureCount > 0 || releasedOnFrame == Time.frameCount; }
         }
 
+        /// <summary>A panel is actually open, ignoring the frame-long grace after one closes.</summary>
+        public static bool PanelOpen
+        {
+            get { return captureCount > 0; }
+        }
+
         public static void Capture()
         {
             captureCount++;

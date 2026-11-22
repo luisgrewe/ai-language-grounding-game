@@ -67,11 +67,11 @@ namespace GroundingGame.Teaching
                 if (!string.IsNullOrEmpty(word))
                 {
                     Begin(word, wrongItem);
-                    companion.Say("Point at the item you meant and press E.");
+                    companion.SayInstruction("Point at the item you meant and press E.", SpeechTone.Neutral, word);
                 }
                 else
                 {
-                    companion.Say("Guess interrupted. Press T to give another instruction.");
+                    companion.SayInstruction("Guess interrupted. Press T to give another instruction.");
                 }
             }
         }

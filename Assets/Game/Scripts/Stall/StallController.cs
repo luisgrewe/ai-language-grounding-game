@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GroundingGame.Companion;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
 using GroundingGame.Persistence;
 using GroundingGame.World;
@@ -40,6 +41,7 @@ namespace GroundingGame.Stall
         private float nextSpawnTime;
         private int wordsTaughtAtShiftStart;
         private int creditsAtShiftStart;
+        private int flagVersionAtShiftStart;
         private string lastRequestedWord;
         private readonly List<string> usedEasyWords = new List<string>();
         private OrderDefinition trapOrder;
@@ -62,6 +64,12 @@ namespace GroundingGame.Stall
 
         public event Action<ShiftRecord> ShiftEnded;
 
+        /// <summary>Model-written lines, if any; its stats are reset per shift and stored with the record.</summary>
+        public FlavourService Flavour { get; set; }
+
+        /// <summary>End-of-shift diary; optional. Fills mistake counts before the debrief opens.</summary>
+        public ShiftDiary Diary { get; set; }
+
         public event Action<Customer> CustomerArrived;
 
         public event Action<Customer, bool> CustomerResolved;
@@ -70,6 +78,12 @@ namespace GroundingGame.Stall
 
         /// <summary>Raised after a wrong hand-over so the player can re-point the word.</summary>
         public event Action<string, InteractableObject> CorrectionRequested;
+
+        /// <summary>
+        /// The alien's delivery has been judged: right or wrong, and what the mistake cost. Raised
+        /// after the stall has applied the outcome, for anything that only reports on it.
+        /// </summary>
+        public event Action<DeliveryAttempt, Customer, bool, ConsequenceEvent> DeliveryJudged;
 
         public void Initialize(
             KnowledgeBase knowledgeBase,
@@ -169,6 +183,7 @@ namespace GroundingGame.Stall
             nextSpawnTime = Time.time + currentShift.firstSpawnDelay;
             wordsTaughtAtShiftStart = knowledge != null ? knowledge.Count : 0;
             creditsAtShiftStart = profile != null ? profile.credits : 0;
+            flagVersionAtShiftStart = FeatureFlags.Version;
             shuffleBag.Clear();
             lastRequestedWord = null;
             usedEasyWords.Clear();
@@ -177,6 +192,21 @@ namespace GroundingGame.Stall
             trapCorrected = false;
             trapMissArmed = false;
             proofWord = null;
+
+            if (Flavour != null)
+            {
+                Flavour.ResetForShift();
+            }
+
+            if (companion != null && companion.Bluffs != null)
+            {
+                companion.Bluffs.Clear();
+            }
+
+            if (companion != null && companion.Care != null)
+            {
+                companion.Care.ResetForShift();
+            }
 
             if (ShiftStarted != null)
             {
@@ -194,7 +224,56 @@ namespace GroundingGame.Stall
                 }
             }
 
+            if (shiftNumber == 5 && FeatureFlags.BeCareful)
+            {
+                return BuildFragileFriday(shifts.Count > 0 ? shifts[shifts.Count - 1] : null);
+            }
+
             return shifts.Count > 0 ? shifts[shifts.Count - 1] : null;
+        }
+
+        /// <summary>Shift 5 held-out hazard orders for the be-careful evaluation.</summary>
+        private static ShiftDefinition BuildFragileFriday(ShiftDefinition basis)
+        {
+            var shift = ScriptableObject.CreateInstance<ShiftDefinition>();
+            shift.shiftNumber = 5;
+            shift.title = "Fragile Friday";
+            shift.briefing = "Hazard stock only. Teach careful handling, then prove it on new situations.";
+            shift.customerCount = 6;
+            shift.maxSimultaneousCustomers = basis != null ? Mathf.Max(1, basis.maxSimultaneousCustomers) : 2;
+            shift.firstSpawnDelay = 3f;
+            shift.spawnInterval = 12f;
+            shift.patienceMultiplier = 0.9f;
+            shift.orderPool = new List<OrderDefinition>();
+
+            if (basis != null && basis.orderPool != null)
+            {
+                for (int i = 0; i < basis.orderPool.Count; i++)
+                {
+                    OrderDefinition order = basis.orderPool[i];
+                    if (order == null || order.acceptableObjectIds == null)
+                    {
+                        continue;
+                    }
+
+                    for (int j = 0; j < order.acceptableObjectIds.Length; j++)
+                    {
+                        InteractableObject stock = WorldRegistry.Find(order.acceptableObjectIds[j]);
+                        if (stock != null && (stock.IsFragile || stock.IsHazard || stock.IsAlive))
+                        {
+                            shift.orderPool.Add(order);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (shift.orderPool.Count == 0 && basis != null && basis.orderPool != null)
+            {
+                shift.orderPool.AddRange(basis.orderPool);
+            }
+
+            return shift;
         }
 
         private void Update()
@@ -715,13 +794,20 @@ namespace GroundingGame.Stall
                 return;
             }
 
+            if (metrics != null)
+            {
+                metrics.RecordOutcome(attempt.source, correct);
+            }
+
             if (correct)
             {
                 AcceptDelivery(customer, attempt.item, attempt.word, true, attempt.guess?.specificityHint);
+                DeliveryJudged?.Invoke(attempt, customer, true, null);
             }
             else
             {
-                RejectDelivery(customer, attempt);
+                ConsequenceEvent consequence = RejectDelivery(customer, attempt);
+                DeliveryJudged?.Invoke(attempt, customer, false, consequence);
             }
         }
 
@@ -782,7 +868,7 @@ namespace GroundingGame.Stall
             RequestSave();
         }
 
-        private void RejectDelivery(Customer customer, DeliveryAttempt attempt)
+        private ConsequenceEvent RejectDelivery(Customer customer, DeliveryAttempt attempt)
         {
             InteractableObject item = attempt.item;
 
@@ -837,8 +923,8 @@ namespace GroundingGame.Stall
 
                 if (attempt.guess != null && attempt.guess.kind == GuessKind.Overgeneralized)
                 {
-                    companion.Say($"I picked the {item.DisplayName} because it matched what I learned for \"{attempt.word}\". Point at the one you meant.",
-                        SpeechTone.Overreach);
+                    companion.SayInstruction($"I picked the {item.DisplayName} because it matched what I learned for \"{attempt.word}\". Point at the one you meant.",
+                        SpeechTone.Overreach, attempt.word);
                 }
                 else
                 {
@@ -855,6 +941,7 @@ namespace GroundingGame.Stall
 
             RequestSave();
             MarketJuice.Miss(customer != null ? customer.transform.position : transform.position);
+            return consequence;
         }
 
         /// <summary>
@@ -956,13 +1043,24 @@ namespace GroundingGame.Stall
                 accuracy = metrics != null ? metrics.Accuracy : 0f,
                 errorRate = metrics != null ? metrics.ErrorRate : 0f,
                 medianLatency = metrics != null ? metrics.MedianLatency : 0f,
-                completedUtcTicks = DateTime.UtcNow.Ticks
+                completedUtcTicks = DateTime.UtcNow.Ticks,
+                flags = FeatureFlags.Snapshot(),
+                flagsChangedMidShift = FeatureFlags.Version != flagVersionAtShiftStart,
+                flavour = Flavour != null ? Flavour.Stats.Clone() : null,
+                clarificationsAsked = metrics != null ? metrics.clarificationsAsked : 0,
+                bluffs = companion != null && companion.Bluffs != null ? companion.Bluffs.Count : 0,
+                bluffsCaught = companion != null && companion.Bluffs != null ? companion.Bluffs.Caught : 0
             };
 
             if (companion != null && companion.Confidence != null)
             {
                 record.selfReportedConfidence = companion.Confidence.SelfReportedOverall;
                 record.overconfidenceGap = companion.Confidence.OverconfidenceGap;
+            }
+
+            if (Diary != null)
+            {
+                Diary.FinalizeShift(record);
             }
 
             if (profile != null)

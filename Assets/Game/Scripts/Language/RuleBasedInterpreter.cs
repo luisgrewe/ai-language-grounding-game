@@ -28,6 +28,8 @@ namespace GroundingGame.Language
 
         public string Name { get { return "Templates"; } }
 
+        public bool IsReady { get { return true; } }
+
         public void Interpret(string text, Action<ActionProposal> onComplete)
         {
             if (onComplete != null)

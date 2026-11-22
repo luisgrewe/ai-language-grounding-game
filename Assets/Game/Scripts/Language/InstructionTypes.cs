@@ -14,7 +14,16 @@ namespace GroundingGame.Language
         Empty,
         NoRecognisedAction,
         NoTargetWord,
-        BackendUnavailable
+        BackendUnavailable,
+        UnparseableReply,
+        TimedOut
+    }
+
+    /// <summary>Whether an order was built in the selector or typed and read by the local model.</summary>
+    public enum InputSource
+    {
+        Structured = 0,
+        Typed = 1
     }
 
     /// <summary>
@@ -33,6 +42,9 @@ namespace GroundingGame.Language
         public float confidence;
         public string rawText;
         public InterpretFailure failureReason = InterpretFailure.None;
+        public InputSource source = InputSource.Structured;
+        public float interpretSeconds;
+        public bool editedAfterParse;
 
         public bool IsActionable
         {
@@ -48,6 +60,9 @@ namespace GroundingGame.Language
     public interface IInstructionInterpreter
     {
         string Name { get; }
+
+        /// <summary>False while a backend is still loading or unreachable.</summary>
+        bool IsReady { get; }
 
         /// <summary>
         /// Callback-based so a local model can take as long as it needs without blocking a frame.

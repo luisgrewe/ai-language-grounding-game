@@ -26,10 +26,10 @@ namespace GroundingGame.World
             }
 
             surface.BuildNavMesh();
-            ReseatAgents();
+            ReseatAgents(surface.agentTypeID);
         }
 
-        private static void ReseatAgents()
+        private static void ReseatAgents(int surfaceAgentType)
         {
             NavMeshAgent[] agents = Object.FindObjectsByType<NavMeshAgent>();
 
@@ -48,10 +48,21 @@ namespace GroundingGame.World
                 };
 
                 agent.enabled = false;
-                if (!NavMesh.SamplePosition(agent.transform.position, out NavMeshHit hit, 6f, filter))
+                NavMeshHit hit;
+                if (!NavMesh.SamplePosition(agent.transform.position, out hit, 6f, filter))
                 {
-                    Debug.LogWarning($"No compatible NavMesh point within 6 meters of {agent.name}.", agent);
-                    continue;
+                    // A player build can keep a stale agent type on the prefab that no longer matches
+                    // the one the surface bakes for; walking on the mesh that exists beats standing still.
+                    filter.agentTypeID = surfaceAgentType;
+                    if (agent.agentTypeID == surfaceAgentType ||
+                        !NavMesh.SamplePosition(agent.transform.position, out hit, 6f, filter))
+                    {
+                        Debug.LogWarning($"No compatible NavMesh point within 6 meters of {agent.name}.", agent);
+                        agent.enabled = true;
+                        continue;
+                    }
+
+                    agent.agentTypeID = surfaceAgentType;
                 }
 
                 agent.transform.position = hit.position + Vector3.up * agent.baseOffset;

@@ -124,6 +124,31 @@ namespace GroundingGame.UI
             return text;
         }
 
+        /// <summary>
+        /// Keeps a label inside its rect whatever it is given: one line, shrinking down to
+        /// <paramref name="minSize"/>, then cut with an ellipsis.
+        /// </summary>
+        public static TextMeshProUGUI FitOneLine(TextMeshProUGUI text, float minSize)
+        {
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.enableAutoSizing = true;
+            text.fontSizeMax = text.fontSize;
+            text.fontSizeMin = Mathf.Min(minSize, text.fontSize);
+            text.overflowMode = TextOverflowModes.Ellipsis;
+            return text;
+        }
+
+        /// <summary>Wrapped text that shrinks to <paramref name="minSize"/> and is then cut, never spilling out of its rect.</summary>
+        public static TextMeshProUGUI FitWrapped(TextMeshProUGUI text, float minSize)
+        {
+            text.textWrappingMode = TextWrappingModes.Normal;
+            text.enableAutoSizing = true;
+            text.fontSizeMax = text.fontSize;
+            text.fontSizeMin = Mathf.Min(minSize, text.fontSize);
+            text.overflowMode = TextOverflowModes.Ellipsis;
+            return text;
+        }
+
         /// <summary>A small all-caps label with wide tracking, used for section headers.</summary>
         public static TextMeshProUGUI Eyebrow(Transform parent, string name, string content, Color color)
         {

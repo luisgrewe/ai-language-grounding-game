@@ -1,4 +1,5 @@
 using System;
+using GroundingGame.Companion;
 using GroundingGame.Core;
 using GroundingGame.Persistence;
 using TMPro;
@@ -23,6 +24,11 @@ namespace GroundingGame.UI
         private TextMeshProUGUI profileLabel;
         private TextMeshProUGUI freshLabel;
         private Image freshChip;
+        private TextMeshProUGUI flavourLabel;
+        private Image flavourChip;
+        private TextMeshProUGUI translatorLabel;
+        private Image translatorChip;
+        private TextMeshProUGUI flagsLabel;
 
         private bool open;
 
@@ -61,7 +67,7 @@ namespace GroundingGame.UI
                 UiTheme.Cyan.Translucent(0.2f),
                 30f);
 
-            UiFactory.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-280f, -270f), new Vector2(280f, 270f));
+            UiFactory.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-280f, -350f), new Vector2(280f, 350f));
 
             UiFactory.Place(
                 UiFactory.Eyebrow(card, "Eyebrow", "stall 7", UiTheme.Cyan).rectTransform,
@@ -104,6 +110,34 @@ namespace GroundingGame.UI
             freshLabel = UiFactory.Label(freshChip.transform, "Label", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.Center, UiTheme.Violet, FontStyles.Bold, 1f);
             UiFactory.Stretch(freshLabel.rectTransform, 12f);
 
+            flavourChip = UiFactory.Graphic(card, "FlavourChip", UiSprites.Fill(UiTheme.RadiusMedium), UiTheme.Amber.Translucent(0.12f));
+            UiFactory.Place(flavourChip.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -416f), new Vector2(-32f, -362f));
+            flavourChip.raycastTarget = true;
+
+            var flavourButton = flavourChip.gameObject.AddComponent<Button>();
+            flavourButton.targetGraphic = flavourChip;
+            flavourButton.onClick.AddListener(ToggleFlavour);
+
+            flavourLabel = UiFactory.Label(flavourChip.transform, "Label", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.Center, UiTheme.Amber, FontStyles.Bold, 1f);
+            UiFactory.Stretch(flavourLabel.rectTransform, 12f);
+            UiFactory.FitOneLine(flavourLabel, 10f);
+
+            translatorChip = UiFactory.Graphic(card, "TranslatorChip", UiSprites.Fill(UiTheme.RadiusMedium), UiTheme.Cyan.Translucent(0.12f));
+            UiFactory.Place(translatorChip.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -468f), new Vector2(-32f, -422f));
+            translatorChip.raycastTarget = true;
+
+            var translatorButton = translatorChip.gameObject.AddComponent<Button>();
+            translatorButton.targetGraphic = translatorChip;
+            translatorButton.onClick.AddListener(ToggleTranslator);
+
+            translatorLabel = UiFactory.Label(translatorChip.transform, "Label", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.Center, UiTheme.Cyan, FontStyles.Bold, 1f);
+            UiFactory.Stretch(translatorLabel.rectTransform, 12f);
+            UiFactory.FitOneLine(translatorLabel, 10f);
+
+            flagsLabel = UiFactory.Label(card, "Flags", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.TopLeft, UiTheme.Faint);
+            UiFactory.Place(flagsLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(32f, -542f), new Vector2(-32f, -474f));
+            UiFactory.FitWrapped(flagsLabel, 9f);
+
             Button newGame = UiFactory.Button(card, "NewGame", "wipe profile", UiTheme.Red.Translucent(0.14f), UiTheme.Red.Translucent(0.7f), UiTheme.Ink, UiTheme.RadiusMedium);
             UiFactory.Place(newGame.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(32f, 90f), new Vector2(-32f, 142f));
             newGame.onClick.AddListener(OnNewGame);
@@ -111,12 +145,14 @@ namespace GroundingGame.UI
             TextMeshProUGUI hint = UiFactory.Label(
                 card,
                 "Hint",
-                "WASD move    E teach    T send the assistant    TAB beliefs\nLeft click pick up and hand over    Escape pause",
+                "WASD move    E teach    T send the assistant    TAB beliefs    F3 its mind\nLeft click pick up and hand over    Escape pause",
                 UiTheme.SizeTiny,
                 TextAlignmentOptions.Center,
                 UiTheme.Faint);
 
             UiFactory.Place(hint.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(32f, 26f), new Vector2(-32f, 80f));
+            UiFactory.FitWrapped(hint, 9f);
+            UiFactory.FitWrapped(profileLabel, 10f);
         }
 
         private void Update()
@@ -181,8 +217,59 @@ namespace GroundingGame.UI
             UiTween.Punch(freshChip.transform, 1.06f, 0.18f);
         }
 
+        private void ToggleFlavour()
+        {
+            FeatureFlags.SetFlavour(!FeatureFlags.Flavour);
+            RefreshLabels();
+            UiTween.Punch(flavourChip.transform, 1.06f, 0.18f);
+        }
+
+        private void ToggleTranslator()
+        {
+            EarthTranslator.PlayerWantsIt = !EarthTranslator.PlayerWantsIt;
+            RefreshLabels();
+            UiTween.Punch(translatorChip.transform, 1.06f, 0.18f);
+        }
+
+        public RectTransform Card { get { return card; } }
+
+        public TextMeshProUGUI FlavourLabel { get { return flavourLabel; } }
+
+        public TextMeshProUGUI TranslatorLabel { get { return translatorLabel; } }
+
+        public TextMeshProUGUI FlagsLabel { get { return flagsLabel; } }
+
         private void RefreshLabels()
         {
+            if (translatorLabel != null)
+            {
+                int shift = ctx != null && ctx.Profile != null ? ctx.Profile.shiftNumber : 1;
+                bool forced = EarthTranslator.Forced(shift);
+                bool on = EarthTranslator.ShownIn(shift);
+                translatorLabel.text = forced
+                    ? "Earth translator under its words  [always on in shifts 1-2]"
+                    : on ? "Earth translator under its words  [ON]" : "Earth translator under its words  [OFF]";
+
+                translatorLabel.color = on ? UiTheme.Cyan : UiTheme.Dim;
+                translatorChip.color = (on ? UiTheme.Cyan : UiTheme.Ink).Translucent(0.1f);
+            }
+
+            if (flavourLabel != null)
+            {
+                bool on = FeatureFlags.Flavour;
+                bool offline = on && ctx != null && ctx.Flavour != null && !ctx.Flavour.Active;
+                flavourLabel.text = !on
+                    ? "alien's lines: canned  [OFF]"
+                    : offline
+                        ? "alien's lines: written by the local model  [ON, model not ready]"
+                        : "alien's lines: written by the local model  [ON]";
+
+                flavourLabel.color = on ? UiTheme.Amber : UiTheme.Dim;
+                flavourChip.color = (on ? UiTheme.Amber : UiTheme.Ink).Translucent(0.1f);
+                flagsLabel.text = FeatureFlags.Snapshot().Describe() +
+                                  "\nSwitching during a shift is noted in that shift's record.";
+            }
+
             if (freshLabel != null)
             {
                 freshLabel.text = SessionOptions.FreshMemory

@@ -23,7 +23,7 @@ namespace GroundingGame.Core
     ///
     /// Run with -ggsmoke. Exits non-zero if any check fails, so it works as a build gate.
     /// </summary>
-    public class DevSmokeTest : MonoBehaviour
+    public partial class DevSmokeTest : MonoBehaviour
     {
         private const string TestWord = "blork";
         private const string AnchorId = "crate_blue";
@@ -46,7 +46,7 @@ namespace GroundingGame.Core
 
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] == "-ggsmoke" || args[i] == "-ggsmokereload")
+                if (args[i] == "-ggsmoke" || args[i] == "-ggsmokereload" || args[i] == "-gguiaudit")
                 {
                     mode = args[i];
                 }
@@ -54,6 +54,11 @@ namespace GroundingGame.Core
                 if (args[i] == "-ggshots")
                 {
                     shootScreens = true;
+                }
+
+                if (args[i] == "-gglive")
+                {
+                    gameObject.AddComponent<DevLiveCheck>();
                 }
             }
 
@@ -64,6 +69,10 @@ namespace GroundingGame.Core
             else if (mode == "-ggsmokereload")
             {
                 StartCoroutine(RunReloadChecks());
+            }
+            else if (mode == "-gguiaudit")
+            {
+                StartCoroutine(RunUiAudit());
             }
         }
 
@@ -134,6 +143,16 @@ namespace GroundingGame.Core
             // which window happens to be in front. Test-only: the shipped game keeps the default.
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
 
+            // A player launched without focus has already had its devices switched off, and the
+            // setting above does not switch them back on.
+            foreach (InputDevice device in InputSystem.devices)
+            {
+                if (!device.enabled)
+                {
+                    InputSystem.EnableDevice(device);
+                }
+            }
+
             // Let the bootstrap, the navmesh bake and the first shift settle.
             yield return new WaitForSecondsRealtime(2f);
 
@@ -147,7 +166,8 @@ namespace GroundingGame.Core
                 yield break;
             }
 
-            ctx.Instruct.SetInterpreter(new GroundingGame.Language.RuleBasedInterpreter());
+            ctx.Instruct.SetFreeTextInterpreter(null);
+            BeginBaseline(ctx);
 
             yield return CheckNavMesh(ctx);
 
@@ -171,9 +191,14 @@ namespace GroundingGame.Core
             yield return CheckVocabularyPanel(ctx);
             yield return CheckCorrectionFlow(ctx);
             yield return CheckPauseMenu(ctx);
+            yield return CheckTypedOrders(ctx);
             yield return CheckAlienServesCustomer(ctx);
             yield return CheckServingAndDebrief(ctx);
             yield return CheckPersistence(ctx);
+            CheckBaselineUntouched(ctx);
+
+            yield return CheckPhaseTwo(ctx);
+            yield return CheckUiBounds(ctx);
 
             Finish();
         }
@@ -239,6 +264,16 @@ namespace GroundingGame.Core
 
         private IEnumerator CheckInstruct(GameContext ctx)
         {
+            // T before anyone is at the counter only asks the player to wait, by design.
+            Time.timeScale = 4f;
+            float arrivalDeadline = Time.realtimeSinceStartup + 20f;
+            while (FindWaitingCustomer() == null && Time.realtimeSinceStartup < arrivalDeadline)
+            {
+                yield return null;
+            }
+
+            Time.timeScale = 1f;
+
             yield return PressKey(Key.T);
 
             TextPromptPanel prompt = FindOpenPrompt();
@@ -281,6 +316,179 @@ namespace GroundingGame.Core
             }
 
             Check("the alien acts on the order", committed);
+        }
+
+        /// <summary>
+        /// The optional typed mode, against a stand-in model so the run does not depend on Ollama:
+        /// every outcome (an answer, silence, no backend, the player giving up) has to land back in
+        /// the selector without sending anything on its own or leaving the keyboard captured.
+        /// </summary>
+        private IEnumerator CheckTypedOrders(GameContext ctx)
+        {
+            Time.timeScale = 4f;
+            float arrivalDeadline = Time.realtimeSinceStartup + 20f;
+            while (FindWaitingCustomer() == null && Time.realtimeSinceStartup < arrivalDeadline)
+            {
+                yield return null;
+            }
+
+            Time.timeScale = 1f;
+
+            if (!Check("a customer is waiting for the typed-order checks", FindWaitingCustomer() != null))
+            {
+                yield break;
+            }
+
+            var stub = new StubInterpreter(this);
+            float timeoutBefore = ctx.Instruct.InterpretTimeoutSeconds;
+            ctx.Instruct.SetFreeTextInterpreter(stub);
+            ctx.Instruct.InterpretTimeoutSeconds = 1f;
+            ctx.Companion.ReturnToFollow();
+
+            stub.Reply = new GroundingGame.Language.ActionProposal
+            {
+                actionType = GroundingGame.Language.GameActionType.Fetch,
+                targetWord = TestWord,
+                rawText = "bring the " + TestWord
+            };
+            yield return TypeOrder(ctx, "bring the " + TestWord);
+
+            Check("sending typed text closes the box", FindOpenPrompt() == null);
+            Check("the alien shows it is thinking", ctx.Instruct.IsInterpreting &&
+                ctx.Companion.Fsm.IsIn<GroundingGame.Companion.ListeningState>());
+
+            TextPromptPanel review = null;
+            float replyDeadline = Time.realtimeSinceStartup + 2f;
+            while (review == null && Time.realtimeSinceStartup < replyDeadline)
+            {
+                yield return null;
+                review = FindOpenPrompt();
+            }
+
+            Check("a typed reply comes back as the selector", review != null && SelectorShowing(review));
+            Check("the selector is prefilled with what was heard", review != null && review.SelectedTarget == TestWord);
+            Check("nothing is sent before the player confirms", !ctx.Companion.IsBusy);
+            yield return CloseAndCheckKeyboard("after reviewing a typed order");
+
+            stub.Silent = true;
+            yield return TypeOrder(ctx, "fetch the " + TestWord);
+            yield return new WaitForSecondsRealtime(1.6f);
+            review = FindOpenPrompt();
+            Check("a model that never answers times out to the selector", review != null && SelectorShowing(review));
+            Check("the timed-out order keeps what the templates could parse", review != null && review.SelectedTarget == TestWord);
+            yield return CloseAndCheckKeyboard("after a timeout");
+
+            stub.Silent = false;
+            stub.Unavailable = true;
+            yield return TypeOrder(ctx, "bring the " + TestWord);
+            review = FindOpenPrompt();
+            Check("an offline model goes straight back to the selector", review != null && SelectorShowing(review));
+            yield return CloseAndCheckKeyboard("after an offline reply");
+
+            stub.Unavailable = false;
+            stub.Silent = true;
+            yield return TypeOrder(ctx, "bring the " + TestWord);
+            yield return PressKey(Key.T);
+            Check("T while it thinks opens the selector at once", FindOpenPrompt() != null && SelectorShowing(FindOpenPrompt()));
+            Check("T while it thinks stops waiting for the model", !ctx.Instruct.IsInterpreting);
+            yield return new WaitForSecondsRealtime(1.6f);
+
+            TextPromptPanel[] panels = Object.FindObjectsByType<TextPromptPanel>();
+            int openPanels = 0;
+            for (int i = 0; i < panels.Length; i++)
+            {
+                if (panels[i].IsOpen)
+                {
+                    openPanels++;
+                }
+            }
+
+            Check("a late reply does not stack a second prompt", openPanels == 1);
+            yield return CloseAndCheckKeyboard("after cancelling a typed order");
+
+            ctx.Instruct.SetFreeTextInterpreter(null);
+            ctx.Instruct.InterpretTimeoutSeconds = timeoutBefore;
+            ctx.Companion.ReturnToFollow();
+        }
+
+        private IEnumerator TypeOrder(GameContext ctx, string text)
+        {
+            yield return PressKey(Key.T);
+
+            TextPromptPanel prompt = FindOpenPrompt();
+            if (!Check("T opens the selector when typing is available", prompt != null && SelectorShowing(prompt)))
+            {
+                yield break;
+            }
+
+            yield return PressKey(Key.F2);
+
+            prompt = FindOpenPrompt();
+            TMP_InputField field = prompt != null ? prompt.GetComponentInChildren<TMP_InputField>(true) : null;
+            if (!Check("F2 switches the selector to typing", field != null && field.gameObject.activeInHierarchy))
+            {
+                yield break;
+            }
+
+            field.text = text;
+            yield return PressKey(Key.Enter);
+        }
+
+        private IEnumerator CloseAndCheckKeyboard(string when)
+        {
+            if (FindOpenPrompt() != null)
+            {
+                yield return PressKey(Key.Escape);
+            }
+
+            yield return null;
+            Check("keyboard handed back " + when, !InputGate.UiCaptured && !InputGate.PanelOpen);
+        }
+
+        private static bool SelectorShowing(TextPromptPanel prompt)
+        {
+            TMP_InputField field = prompt.GetComponentInChildren<TMP_InputField>(true);
+            return prompt.IsOpen && field != null && !field.gameObject.activeInHierarchy;
+        }
+
+        /// <summary>A stand-in for the local model with scripted behaviour.</summary>
+        private class StubInterpreter : GroundingGame.Language.IInstructionInterpreter
+        {
+            private readonly MonoBehaviour host;
+
+            public GroundingGame.Language.ActionProposal Reply;
+            public bool Silent;
+            public bool Unavailable;
+
+            public StubInterpreter(MonoBehaviour coroutineHost)
+            {
+                host = coroutineHost;
+            }
+
+            public string Name { get { return "Stub"; } }
+
+            public bool IsReady { get { return true; } }
+
+            public void Interpret(string text, System.Action<GroundingGame.Language.ActionProposal> onComplete)
+            {
+                if (Unavailable)
+                {
+                    onComplete(GroundingGame.Language.ActionProposal.Failed(text,
+                        GroundingGame.Language.InterpretFailure.BackendUnavailable));
+                    return;
+                }
+
+                if (!Silent)
+                {
+                    host.StartCoroutine(ReplyLater(onComplete));
+                }
+            }
+
+            private IEnumerator ReplyLater(System.Action<GroundingGame.Language.ActionProposal> onComplete)
+            {
+                yield return new WaitForSecondsRealtime(0.3f);
+                onComplete(Reply);
+            }
         }
 
         private IEnumerator CheckEscapeDoesNotOpenPause(GameContext ctx)

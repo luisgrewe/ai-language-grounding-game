@@ -1,7 +1,9 @@
 using System;
 using GroundingGame.Companion;
 using GroundingGame.Core;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
+using GroundingGame.Persistence;
 using GroundingGame.Player;
 using GroundingGame.World;
 using UnityEngine;
@@ -159,6 +161,11 @@ namespace GroundingGame.Teaching
                             string.Format("I already know that one is a \"{0}\".", normalized),
                             SpeechTone.Neutral);
                         break;
+                }
+
+                if (FeatureFlags.Flavour && !TextSafety.IsAcceptableTeachWord(normalized))
+                {
+                    companion.Hint("It learned \"" + normalized + "\" for fetching, but will not use it in anything it says.");
                 }
             }
 

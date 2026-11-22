@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using GroundingGame.Core;
+using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
+using GroundingGame.Persistence;
 using GroundingGame.World;
 using TMPro;
 using UnityEngine;
@@ -22,7 +24,9 @@ namespace GroundingGame.UI
         private CanvasGroup group;
         private RectTransform content;
         private TextMeshProUGUI summaryLabel;
+        private TextMeshProUGUI speechLabel;
         private TextMeshProUGUI emptyLabel;
+        private RectTransform cardRect;
 
         private readonly List<GameObject> rows = new List<GameObject>();
         private bool open;
@@ -63,6 +67,7 @@ namespace GroundingGame.UI
                 30f);
 
             UiFactory.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-440f, -330f), new Vector2(440f, 330f));
+            cardRect = card;
 
             UiFactory.Place(
                 UiFactory.Eyebrow(card, "Eyebrow", "what your assistant believes", UiTheme.Cyan).rectTransform,
@@ -75,7 +80,13 @@ namespace GroundingGame.UI
             UiFactory.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(34f, -86f), new Vector2(-34f, -46f));
 
             summaryLabel = UiFactory.Label(card, "Summary", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.TopRight, UiTheme.Dim, FontStyles.Bold, 0f, false);
-            UiFactory.Place(summaryLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(34f, -86f), new Vector2(-34f, -52f));
+            UiFactory.Place(summaryLabel.rectTransform, new Vector2(0.5f, 1f), new Vector2(1f, 1f), new Vector2(0f, -86f), new Vector2(-34f, -52f));
+            UiFactory.FitOneLine(summaryLabel, 11f);
+
+            speechLabel = UiFactory.Label(card, "Speech", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.TopRight, UiTheme.Cyan, FontStyles.Normal, 0f, false);
+            UiFactory.Place(speechLabel.rectTransform, new Vector2(0.4f, 1f), new Vector2(1f, 1f), new Vector2(0f, -108f), new Vector2(-34f, -90f));
+            UiFactory.FitOneLine(speechLabel, 10f);
+            speechLabel.gameObject.SetActive(false);
 
             // Scrollable list, since a well-taught alien accumulates a lot of beliefs.
             GameObject viewport = UiFactory.Node(card, "Viewport");
@@ -84,7 +95,7 @@ namespace GroundingGame.UI
                 Vector2.zero,
                 Vector2.one,
                 new Vector2(30f, 70f),
-                new Vector2(-30f, -98f));
+                new Vector2(-30f, -114f));
 
             viewport.AddComponent<RectMask2D>();
 
@@ -230,7 +241,24 @@ namespace GroundingGame.UI
                 entries.Count,
                 entries.Count == 1 ? "word" : "words",
                 evaluated);
+
+            AlienLexicon lexicon = ctx.Companion != null ? ctx.Companion.Lexicon : null;
+            bool speaking = lexicon != null && FeatureFlags.TaughtWordsSpeech;
+            speechLabel.gameObject.SetActive(speaking);
+            if (speaking)
+            {
+                int words = lexicon.Speakable().Count;
+                speechLabel.text = string.Format("Zib's speech: Tier {0} ({1} {2})", AlienLexicon.TierFor(words), words, words == 1 ? "word" : "words");
+            }
         }
+
+        public RectTransform Card { get { return cardRect; } }
+
+        public TextMeshProUGUI SummaryLabel { get { return summaryLabel; } }
+
+        public TextMeshProUGUI SpeechLabel { get { return speechLabel; } }
+
+        public Transform Rows { get { return content; } }
 
         private void AddRow(VocabularyEntry entry)
         {
@@ -266,7 +294,8 @@ namespace GroundingGame.UI
                 0f,
                 false);
 
-            UiFactory.Place(word.rectTransform, new Vector2(0f, 1f), new Vector2(0.62f, 1f), new Vector2(20f, -36f), new Vector2(0f, -10f));
+            UiFactory.Place(word.rectTransform, new Vector2(0f, 1f), new Vector2(0.55f, 1f), new Vector2(20f, -36f), new Vector2(-8f, -10f));
+            UiFactory.FitOneLine(word, UiTheme.SizeSmall);
 
             // The belief itself, phrased the way the alien would phrase it.
             TextMeshProUGUI belief = UiFactory.Label(
@@ -280,7 +309,8 @@ namespace GroundingGame.UI
                 0f,
                 false);
 
-            UiFactory.Place(belief.rectTransform, new Vector2(0f, 0f), new Vector2(0.75f, 0f), new Vector2(20f, 52f + exampleHeight + exampleHeight), new Vector2(0f, 74f + exampleHeight));
+            UiFactory.Place(belief.rectTransform, new Vector2(0f, 0f), new Vector2(0.72f, 0f), new Vector2(20f, 50f + exampleHeight), new Vector2(0f, 74f + exampleHeight));
+            UiFactory.FitOneLine(belief, 10f);
 
             string masteryText = entry.NotYetEvaluated
                 ? "not yet evaluated"
@@ -302,6 +332,7 @@ namespace GroundingGame.UI
                 false);
 
             UiFactory.Place(mastery.rectTransform, new Vector2(0.55f, 1f), new Vector2(1f, 1f), new Vector2(0f, -38f), new Vector2(-20f, -12f));
+            UiFactory.FitOneLine(mastery, 10f);
 
             if (entry.corrections > 0)
             {
@@ -316,7 +347,8 @@ namespace GroundingGame.UI
                     0f,
                     false);
 
-                UiFactory.Place(corrections.rectTransform, new Vector2(0.55f, 0f), new Vector2(1f, 0f), new Vector2(0f, 52f + exampleHeight), new Vector2(-20f, 72f + exampleHeight));
+                UiFactory.Place(corrections.rectTransform, new Vector2(0.74f, 0f), new Vector2(1f, 0f), new Vector2(0f, 52f + exampleHeight), new Vector2(-20f, 72f + exampleHeight));
+                UiFactory.FitOneLine(corrections, 9f);
             }
 
             var forget = UiFactory.Button(card, "ForgetWord", "Forget word",
@@ -340,11 +372,18 @@ namespace GroundingGame.UI
                     TextAlignmentOptions.Left, UiTheme.Ink);
                 UiFactory.Place(label.rectTransform, Vector2.zero, Vector2.right,
                     new Vector2(20f, bottom), new Vector2(-180f, bottom + 30f));
+                UiFactory.FitOneLine(label, 10f);
 
-                var remove = UiFactory.Button(card, "ForgetExample", "Forget example",
+                var remove = UiFactory.Button(card, "ForgetExample", "Forget",
                     UiTheme.GlassDeep, UiTheme.Pink, UiTheme.Ink);
                 UiFactory.Place((RectTransform)remove.transform, Vector2.right, Vector2.right,
                     new Vector2(-174f, bottom), new Vector2(-20f, bottom + 30f));
+                TextMeshProUGUI removeLabel = remove.GetComponentInChildren<TextMeshProUGUI>();
+                if (removeLabel != null)
+                {
+                    UiFactory.FitOneLine(removeLabel, 9f);
+                }
+
                 remove.onClick.AddListener(() =>
                 {
                     if (ctx.Knowledge.ForgetExample(entry.Word, example))
