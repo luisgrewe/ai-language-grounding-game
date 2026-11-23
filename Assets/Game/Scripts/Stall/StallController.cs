@@ -607,6 +607,21 @@ namespace GroundingGame.Stall
             return customer != null && customer.Phase == CustomerPhase.Waiting ? customer : null;
         }
 
+        /// <summary>
+        /// Slot occupant who still has an open order: walking up or already at the counter.
+        /// Matches the want board; use for teach/T gating and recipient picks, not hand-over.
+        /// </summary>
+        public Customer PresentInSlot(int slot)
+        {
+            if (slot < 1 || slot > slotOccupants.Length)
+            {
+                return null;
+            }
+
+            Customer customer = slotOccupants[slot - 1];
+            return IsPresentForOrder(customer) ? customer : null;
+        }
+
         public Customer FindWaiting()
         {
             Customer longest = null;
@@ -628,6 +643,36 @@ namespace GroundingGame.Stall
             }
 
             return longest;
+        }
+
+        /// <summary>
+        /// Someone the want board would show: arriving or waiting. Prefer the waiting customer
+        /// closest to leaving, otherwise the first arrival still walking in.
+        /// </summary>
+        public Customer FindPresent()
+        {
+            Customer waiting = FindWaiting();
+            if (waiting != null)
+            {
+                return waiting;
+            }
+
+            for (int i = 0; i < activeCustomers.Count; i++)
+            {
+                Customer customer = activeCustomers[i];
+                if (customer != null && customer.Phase == CustomerPhase.Arriving)
+                {
+                    return customer;
+                }
+            }
+
+            return null;
+        }
+
+        public static bool IsPresentForOrder(Customer customer)
+        {
+            return customer != null
+                && (customer.Phase == CustomerPhase.Waiting || customer.Phase == CustomerPhase.Arriving);
         }
 
         public const float HandoffDistance = 14f;

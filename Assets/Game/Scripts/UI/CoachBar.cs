@@ -224,8 +224,8 @@ namespace GroundingGame.UI
                 return;
             }
 
-            Customer waiting = ctx.Stall != null ? ctx.Stall.FindWaiting() : null;
-            string word = waiting != null && waiting.Order != null ? waiting.Order.requestedWord : null;
+            Customer present = ctx.Stall != null ? ctx.Stall.FindPresent() : null;
+            string word = present != null && present.Order != null ? present.Order.requestedWord : null;
 
             if (ctx.Carry != null && ctx.Carry.Carried != null && ctx.Stall != null && ctx.Stall.WaitingWants(ctx.Carry.Carried))
             {
@@ -274,13 +274,13 @@ namespace GroundingGame.UI
 
         private string FeatureAnchorName(string word)
         {
-            Customer waiting = ctx.Stall.FindWaiting();
-            if (waiting == null || waiting.Order == null || waiting.Order.requestedWord != word)
+            Customer present = ctx.Stall.FindPresent();
+            if (present == null || present.Order == null || present.Order.requestedWord != word)
             {
                 return "example on the shelf";
             }
 
-            string[] ids = waiting.Order.acceptableObjectIds;
+            string[] ids = present.Order.acceptableObjectIds;
             InteractableObject anchor = ids != null && ids.Length > 0 ? WorldRegistry.Find(ids[0]) : null;
             return anchor != null ? anchor.DisplayName : "example on the shelf";
         }

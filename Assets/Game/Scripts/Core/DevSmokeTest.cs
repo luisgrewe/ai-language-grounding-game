@@ -743,9 +743,11 @@ namespace GroundingGame.Core
             ctx.Stall.CorrectionRequested += onCorrection;
 
             // Delegate, then stand back and let it be wrong if it wants to be.
-            // Teaching while the customer was waiting should prefill the noun field.
+            // Teaching while a customer is present (want board) should prefill the noun field.
             Check("teach-with-customer arms a T noun prefill",
                 ctx.Instruct.PendingPrefillWord == word);
+            Check("stall treats the waiter as present for T",
+                ctx.Stall != null && ctx.Stall.FindPresent() != null);
 
             yield return PressKey(Key.T);
 
