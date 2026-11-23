@@ -543,10 +543,8 @@ namespace GroundingGame.Core
 
         private bool IsFeatureOrder(string word)
         {
-            return stall != null
-                && stall.CurrentShift != null
-                && stall.CurrentShift.shiftNumber == 2
-                && (word == "red" || word == "blue" || word == "small" || word == "large");
+            return ShiftFeatures.IsFeatureShift(stall != null ? stall.CurrentShift : null)
+                && ShiftFeatures.IsFeatureWord(word);
         }
 
         private string FeatureAnchorName(string word)
@@ -571,7 +569,7 @@ namespace GroundingGame.Core
         {
             string word = report != null && report.entry != null ? report.entry.Word : null;
             // Want-board presence (arriving or waiting), not only Phase.Waiting — otherwise teach
-            // while they walk up never arms the T noun prefill.
+            // while they walk up never arms the T word prefill.
             bool present = stall != null && stall.FindPresent() != null;
             instruct.NoteTeachPrefill(word, present);
         }
@@ -587,7 +585,7 @@ namespace GroundingGame.Core
                 return;
             }
 
-            // Prefer a just-taught noun (customer was already present) over the unknown-order hint.
+            // Prefer a just-taught word (customer was already present) over the unknown-order hint.
             string prefill = instruct.PendingPrefillWord;
             OpenStructuredPrompt(new ActionProposal
             {
@@ -614,10 +612,14 @@ namespace GroundingGame.Core
         private void OpenStructuredPrompt(ActionProposal draft)
         {
             bool typed = draft.source == InputSource.Typed;
+            ShiftDefinition shift = stall != null ? stall.CurrentShift : null;
+            bool featureShift = ShiftFeatures.IsFeatureShift(shift);
+            int shiftNumber = shift != null ? shift.shiftNumber : 1;
 
-            var targets = new List<string>(ctx.Knowledge.Words);
-            targets.Sort(System.StringComparer.OrdinalIgnoreCase);
-            targets.Insert(0, "ANY");
+            var targets = BuildTargetChoices(featureShift, shiftNumber);
+            string[] columnLabels = featureShift
+                ? new[] { "Feature", "Color", "Customer" }
+                : new[] { shiftNumber <= 1 ? "Object" : "Word", "Color", "Customer" };
 
             var availableColors = new SortedSet<string>();
             foreach (var item in WorldRegistry.Fetchable())
@@ -653,9 +655,17 @@ namespace GroundingGame.Core
 
             // A typed word the alien was never taught stays selectable: it will borrow a similar
             // word or go for something salient, which is the point of the lesson.
+            // Also keep a taught object selectable on a feature shift when F2 named it.
             if (typed && draft.failureReason == InterpretFailure.None && !draft.anyTarget &&
                 parsedTarget.Length > 0 && !targets.Contains(parsedTarget))
             {
+                targets.Insert(1, parsedTarget);
+            }
+            else if (!typed && parsedTarget.Length > 0 && !targets.Contains(parsedTarget) &&
+                     ctx.Knowledge != null && ctx.Knowledge.Knows(parsedTarget))
+            {
+                // Prefill after teach must land in column 1 even if the word is a feature that
+                // would otherwise only appear once classified into this shift's list.
                 targets.Insert(1, parsedTarget);
             }
 
@@ -670,8 +680,14 @@ namespace GroundingGame.Core
             int[] indices = { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) };
             int[] prefilled = (int[])indices.Clone();
 
+            string subtitle = typed
+                ? HeardSummary(draft, featureShift)
+                : (featureShift
+                    ? "Send a taught feature word. Colour is a shelf filter, not the feature itself."
+                    : "Fetch an object and deliver it. Add a colour or customer to narrow the choice.");
+
             instructPrompt.OpenChoices(
-                typed ? HeardSummary(draft) : "Fetch an item and deliver it. Add details to narrow the choice.",
+                subtitle,
                 new[] { targets.ToArray(), colors.ToArray(), recipients.ToArray() },
                 indices,
                 chosen => instruct.SubmitProposal(new ActionProposal
@@ -685,7 +701,58 @@ namespace GroundingGame.Core
                     editedAfterParse = typed && !SameChoices(prefilled, chosen)
                 }),
                 instruct.CancelPrompt,
-                instruct.FreeTextAvailable ? () => OpenTypedPrompt(draft) : (System.Action)null);
+                instruct.FreeTextAvailable ? () => OpenTypedPrompt(draft) : (System.Action)null,
+                columnLabels);
+        }
+
+        /// <summary>
+        /// Column 1 choices: Shift 1 objects only; Shift 2 taught feature words (set + Color/Size
+        /// axis); later shifts keep the full vocabulary. Feature words never appear in the Shift 1
+        /// object list.
+        /// </summary>
+        private List<string> BuildTargetChoices(bool featureShift, int shiftNumber)
+        {
+            var objects = new List<string>();
+            var features = new List<string>();
+            if (ctx != null && ctx.Knowledge != null)
+            {
+                foreach (VocabularyEntry entry in ctx.Knowledge.Entries)
+                {
+                    if (entry == null || string.IsNullOrEmpty(entry.Word))
+                    {
+                        continue;
+                    }
+
+                    if (ShiftFeatures.IsFeatureConcept(entry.Word, entry, featureShift))
+                    {
+                        features.Add(entry.Word);
+                    }
+                    else
+                    {
+                        objects.Add(entry.Word);
+                    }
+                }
+            }
+
+            objects.Sort(System.StringComparer.OrdinalIgnoreCase);
+            features.Sort(System.StringComparer.OrdinalIgnoreCase);
+
+            var targets = new List<string> { "ANY" };
+            if (featureShift)
+            {
+                targets.AddRange(features);
+            }
+            else if (shiftNumber <= 1)
+            {
+                targets.AddRange(objects);
+            }
+            else
+            {
+                targets.AddRange(objects);
+                targets.AddRange(features);
+            }
+
+            return targets;
         }
 
         private static bool SameChoices(int[] a, int[] b)
@@ -705,7 +772,7 @@ namespace GroundingGame.Core
         /// Shows the player what the model took from their sentence, separately from what the alien
         /// will then decide the words mean.
         /// </summary>
-        private string HeardSummary(ActionProposal heard)
+        private string HeardSummary(ActionProposal heard, bool featureShift)
         {
             switch (heard.failureReason)
             {
@@ -719,7 +786,8 @@ namespace GroundingGame.Core
                     return "It did not hear an order in \"" + heard.rawText + "\". Choose it here.";
             }
 
-            string target = heard.anyTarget || string.IsNullOrEmpty(heard.targetWord) ? "ANY item" : heard.targetWord;
+            string anyLabel = featureShift ? "ANY feature" : "ANY object";
+            string target = heard.anyTarget || string.IsNullOrEmpty(heard.targetWord) ? anyLabel : heard.targetWord;
             string color = string.IsNullOrEmpty(heard.color) ? "ANY color" : heard.color.ToUpperInvariant();
             string customer = heard.recipientSlot == 0 ? "ANY customer" : "Customer " + heard.recipientSlot;
             string line = "It heard: " + target + "  ·  " + color + "  ·  " + customer + ". ENTER sends, 1–3 adjusts.";

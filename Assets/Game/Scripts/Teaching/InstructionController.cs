@@ -59,9 +59,9 @@ namespace GroundingGame.Teaching
         public string HintWord { get; set; }
 
         /// <summary>
-        /// One-shot noun for the next T selector after a successful teach while a customer was
-        /// already present (arriving or waiting). Cleared on confirm, cancel, or a later teach
-        /// with nobody at the counter.
+        /// One-shot word for the next T selector after a successful teach while a customer was
+        /// already present (arriving or waiting). On feature shifts this may be a colour/size word
+        /// for column 1. Cleared on confirm, cancel, or a later teach with nobody at the counter.
         /// </summary>
         public string PendingPrefillWord { get; private set; }
 
@@ -75,9 +75,9 @@ namespace GroundingGame.Teaching
         }
 
         /// <summary>
-        /// Remembers a just-taught word for the next order only when a customer was present at teach
-        /// time (want-board visible: arriving or waiting). Teaching with an empty counter clears any
-        /// leftover prefill so it cannot stick.
+        /// Remembers a just-taught word (object or feature) for the next order only when a customer
+        /// was present at teach time (want-board visible: arriving or waiting). Teaching with an
+        /// empty counter clears any leftover prefill so it cannot stick.
         /// </summary>
         public void NoteTeachPrefill(string word, bool customerAlreadyPresent)
         {

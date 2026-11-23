@@ -193,7 +193,7 @@ namespace GroundingGame.UI
         }
 
         public void OpenChoices(string subtitle, string[][] options, int[] indices, Action<int[]> confirm, Action cancel,
-            Action switchToText = null)
+            Action switchToText = null, string[] columnLabels = null)
         {
             Open("give an order", "Build an instruction", subtitle, "", UiTheme.Amber, null, cancel);
             onSwitchMode = switchToText;
@@ -214,15 +214,40 @@ namespace GroundingGame.UI
 
             choices.gameObject.SetActive(true);
             SelectedTarget = options[0][indices[0]];
+            bool labeled = columnLabels != null && columnLabels.Length == options.Length;
             for (int i = 0; i < options.Length; i++)
             {
                 int row = i;
+                float x0 = (float)i / options.Length;
+                float x1 = (float)(i + 1) / options.Length;
+
+                if (labeled)
+                {
+                    var heading = UiFactory.Label(
+                        choices,
+                        "Heading " + (i + 1),
+                        columnLabels[i].ToUpperInvariant(),
+                        UiTheme.SizeTiny,
+                        TextAlignmentOptions.Bottom,
+                        UiTheme.Faint,
+                        FontStyles.Bold,
+                        2f,
+                        false);
+                    UiFactory.Place(heading.rectTransform,
+                        new Vector2(x0, 1f),
+                        new Vector2(x1, 1f),
+                        new Vector2(3f, -16f),
+                        new Vector2(-3f, 0f));
+                    UiFactory.FitOneLine(heading, 8f);
+                }
+
                 var button = UiFactory.Button(choices, "Choice " + (i + 1), options[i][indices[i]],
                     UiTheme.Glass, UiTheme.Amber, UiTheme.Ink);
                 UiFactory.Place((RectTransform)button.transform,
-                    new Vector2((float)i / options.Length, 0f),
-                    new Vector2((float)(i + 1) / options.Length, 1f),
-                    new Vector2(3f, 0f), new Vector2(-3f, 0f));
+                    new Vector2(x0, 0f),
+                    new Vector2(x1, 1f),
+                    new Vector2(3f, 0f),
+                    new Vector2(-3f, labeled ? -18f : 0f));
                 var label = button.GetComponentInChildren<TextMeshProUGUI>();
                 UiFactory.Stretch(label.rectTransform, 8f);
                 UiFactory.FitOneLine(label, 9f);

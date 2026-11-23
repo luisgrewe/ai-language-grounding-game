@@ -743,8 +743,8 @@ namespace GroundingGame.Core
             ctx.Stall.CorrectionRequested += onCorrection;
 
             // Delegate, then stand back and let it be wrong if it wants to be.
-            // Teaching while a customer is present (want board) should prefill the noun field.
-            Check("teach-with-customer arms a T noun prefill",
+            // Teaching while a customer is present (want board) should prefill column 1.
+            Check("teach-with-customer arms a T word prefill",
                 ctx.Instruct.PendingPrefillWord == word);
             Check("stall treats the waiter as present for T",
                 ctx.Stall != null && ctx.Stall.FindPresent() != null);
@@ -768,7 +768,7 @@ namespace GroundingGame.Core
             }
             else
             {
-                Check("T opens with the just-taught noun prefilled", orderPrompt.SelectedTarget == word);
+                Check("T opens with the just-taught word prefilled", orderPrompt.SelectedTarget == word);
 
                 for (int choice = 0; choice < 64 && orderPrompt.SelectedTarget != word; choice++)
                 {
