@@ -39,14 +39,23 @@ namespace GroundingGame.UI
         }
 
         private const float MaxLineHeight = 132f;
-        private const float MaxGlossHeight = 64f;
-        private const string TranslatorPrefix = "Earth translator: ";
+        private const float MaxTaughtLineHeight = 156f;
+        private const float MaxGlossHeight = 56f;
+        private const string TranslatorPrefix = "Translator: ";
+        private const float TaughtLineSize = 22f;
+        private const float PlainLineSize = 18f;
+        private const float TaughtGlossSize = 12f;
 
         private readonly Queue<(string text, SpeechTone tone, string gloss, bool rich, string label)> pending = new();
         private string shownGloss;
         private float holdRemaining;
         private float revealed;
         private int totalCharacters;
+        private float typeSpeed = 46f;
+        private bool waiting;
+        private bool pulseAccent;
+        private float pulsePhase;
+        private Color pulseBase;
 
         private void Awake()
         {
@@ -105,6 +114,7 @@ namespace GroundingGame.UI
             {
                 bound.Spoke -= Say;
                 bound.SpokeWithGist -= SayInOwnWords;
+                bound.CueThinking -= ShowThinking;
             }
 
             bound = companion;
@@ -114,6 +124,7 @@ namespace GroundingGame.UI
             {
                 bound.Spoke += Say;
                 bound.SpokeWithGist += SayInOwnWords;
+                bound.CueThinking += ShowThinking;
             }
         }
 
@@ -123,6 +134,7 @@ namespace GroundingGame.UI
             {
                 bound.Spoke -= Say;
                 bound.SpokeWithGist -= SayInOwnWords;
+                bound.CueThinking -= ShowThinking;
             }
         }
 
@@ -138,6 +150,43 @@ namespace GroundingGame.UI
         public void SayInOwnWords(string text, string gloss, SpeechTone tone)
         {
             Enqueue(text, tone, gloss, true, bound != null ? bound.SpeechLabel : null);
+        }
+
+        /// <summary>Dim waiting cue while an explain line is being written. Replaced by the next real line.</summary>
+        public void ShowThinking(SpeechTone tone)
+        {
+            if (line == null)
+            {
+                return;
+            }
+
+            pending.Clear();
+            waiting = true;
+            pulseAccent = false;
+            Color accent = AccentFor(tone).Translucent(0.55f);
+
+            border.color = accent;
+            glow.color = accent.Translucent(0.2f);
+            tail.color = UiTheme.GlassDeep;
+            eyebrow.color = accent;
+            eyebrow.text = "thinking…";
+
+            line.richText = false;
+            line.fontSize = PlainLineSize;
+            line.color = UiTheme.Dim;
+            line.text = "…";
+            line.maxVisibleCharacters = int.MaxValue;
+            subtitle.gameObject.SetActive(false);
+            shownGloss = null;
+
+            float width = Mathf.Min(500f, Mathf.Max(80f, ((RectTransform)card.parent).rect.width - 32f));
+            card.sizeDelta = new Vector2(width, 88f);
+            line.rectTransform.offsetMin = new Vector2(20f, 12f);
+            totalCharacters = 1;
+            revealed = 1f;
+            holdRemaining = 8f;
+            card.gameObject.SetActive(true);
+            group.alpha = 1f;
         }
 
         /// <summary>The line on screen and the English under it, for tests and screenshots.</summary>
@@ -176,6 +225,8 @@ namespace GroundingGame.UI
         public void Clear()
         {
             pending.Clear();
+            waiting = false;
+            pulseAccent = false;
             if (card != null)
             {
                 card.gameObject.SetActive(false);
@@ -186,6 +237,13 @@ namespace GroundingGame.UI
         {
             if (string.IsNullOrEmpty(text) || line == null)
             {
+                return;
+            }
+
+            if (waiting)
+            {
+                waiting = false;
+                ShowLine(text, tone, gloss, rich, label);
                 return;
             }
 
@@ -200,6 +258,7 @@ namespace GroundingGame.UI
 
         private void ShowLine(string text, SpeechTone tone, string gloss, bool rich, string label)
         {
+            waiting = false;
             Color accent = AccentFor(tone);
 
             border.color = accent;
@@ -208,12 +267,19 @@ namespace GroundingGame.UI
             eyebrow.color = accent;
             eyebrow.text = string.IsNullOrEmpty(label) ? LabelFor(tone) : label;
 
+            pulseAccent = tone == SpeechTone.Happy || tone == SpeechTone.Sad;
+            pulseBase = accent;
+            pulsePhase = 0f;
+
             card.gameObject.SetActive(true);
             line.richText = rich;
+            line.color = UiTheme.Ink;
+            line.fontSize = rich ? TaughtLineSize : PlainLineSize;
             line.text = text;
             line.maxVisibleCharacters = int.MaxValue;
             float width = Mathf.Min(500f, Mathf.Max(80f, ((RectTransform)card.parent).rect.width - 32f));
-            float height = Mathf.Min(MaxLineHeight, line.GetPreferredValues(text, width - 40f, 0f).y) + 40f;
+            float maxHeight = rich ? MaxTaughtLineHeight : MaxLineHeight;
+            float height = Mathf.Min(maxHeight, line.GetPreferredValues(text, width - 40f, 0f).y) + 40f;
 
             bool glossed = !string.IsNullOrEmpty(gloss);
             shownGloss = glossed ? gloss : null;
@@ -222,6 +288,8 @@ namespace GroundingGame.UI
             if (glossed)
             {
                 string framed = TranslatorPrefix + gloss;
+                subtitle.fontSize = TaughtGlossSize;
+                subtitle.color = UiTheme.Faint;
                 subtitle.text = framed;
                 glossHeight = Mathf.Min(MaxGlossHeight, subtitle.GetPreferredValues(framed, width - 40f, 0f).y) + 8f;
                 subtitle.rectTransform.offsetMax = new Vector2(-20f, 12f + glossHeight);
@@ -234,9 +302,26 @@ namespace GroundingGame.UI
             revealed = 0f;
             holdRemaining = HoldSeconds;
             line.maxVisibleCharacters = 0;
+            typeSpeed = TypeSpeedFor(totalCharacters, glossed);
 
             UiTween.PopIn(card, 0.26f, 0.84f);
             UiTween.Fade(group, 0f, 1f, 0.18f);
+        }
+
+        private float TypeSpeedFor(int characters, bool glossed)
+        {
+            float baseSpeed = Mathf.Max(1f, charactersPerSecond);
+            if (characters > 0 && characters < 10)
+            {
+                return baseSpeed * 1.35f;
+            }
+
+            if (characters > 40 || glossed)
+            {
+                return baseSpeed * 0.78f;
+            }
+
+            return baseSpeed;
         }
 
         /// <summary>
@@ -276,13 +361,21 @@ namespace GroundingGame.UI
                 return;
             }
 
-            if (revealed < totalCharacters)
+            if (pulseAccent && border != null)
             {
-                revealed += Time.deltaTime * Mathf.Max(1f, charactersPerSecond);
+                pulsePhase += Time.unscaledDeltaTime * 2.4f;
+                float wave = 0.72f + 0.28f * (0.5f + 0.5f * Mathf.Sin(pulsePhase));
+                border.color = pulseBase.Translucent(wave);
+                glow.color = pulseBase.Translucent(0.22f + 0.12f * wave);
+            }
+
+            if (!waiting && revealed < totalCharacters)
+            {
+                revealed += Time.deltaTime * typeSpeed;
                 line.maxVisibleCharacters = Mathf.Min(totalCharacters, Mathf.FloorToInt(revealed));
             }
 
-            else
+            else if (!waiting)
             {
                 holdRemaining -= Time.deltaTime;
                 if (holdRemaining <= 0f)
@@ -294,6 +387,7 @@ namespace GroundingGame.UI
                     }
                     else
                     {
+                        pulseAccent = false;
                         card.gameObject.SetActive(false);
                         return;
                     }

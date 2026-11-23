@@ -4,6 +4,20 @@ using UnityEngine;
 
 namespace GroundingGame.Flavour
 {
+    /// <summary>
+    /// Non-mechanical scene facts for a reaction line: shift, customer, streak, recent words,
+    /// and the canned English the game would have said. Never used to change beliefs or actions.
+    /// </summary>
+    public class FlavourBeat
+    {
+        public int shiftNumber = 1;
+        public string customer;
+        public string customerMood;
+        public int streak;
+        public List<string> recentWords;
+        public string plainGist;
+    }
+
     /// <summary>One request for a line of flavour: what to ask, and how to judge the answer.</summary>
     public class FlavourPrompt
     {
