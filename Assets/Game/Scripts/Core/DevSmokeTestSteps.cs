@@ -224,6 +224,9 @@ namespace GroundingGame.Core
             entry.hypothesis.axisLocked = false;
             entry.hypothesis.axis = GeneralizationAxis.Color;
 
+            System.Func<int> shift = ctx.Companion.ShiftNumber;
+            ctx.Companion.ShiftNumber = () => 2;
+
             bool asked = false;
             System.Action<Companion.ClarificationAsk> listen = ask =>
             {
@@ -232,7 +235,17 @@ namespace GroundingGame.Core
             };
             ctx.Companion.ClarificationNeeded += listen;
             Companion.GuessResult paused = ctx.Companion.BeginFetch(TestWord);
-            Check("ask-when-unsure pauses an unlocked word", asked && paused == null);
+            Check("ask-when-unsure pauses an unlocked word on shift 2", asked && paused == null);
+            ctx.Companion.ClarificationNeeded -= listen;
+            ctx.Companion.ReturnToFollow();
+
+            asked = false;
+            entry.hypothesis.axisLocked = false;
+            entry.hypothesis.axis = GeneralizationAxis.Color;
+            ctx.Companion.ShiftNumber = () => 3;
+            ctx.Companion.ClarificationNeeded += listen;
+            Companion.GuessResult noCard = ctx.Companion.BeginFetch(TestWord);
+            Check("ask-when-unsure skips the clarification card from shift 3", !asked && noCard != null);
             ctx.Companion.ClarificationNeeded -= listen;
             ctx.Companion.ReturnToFollow();
 
@@ -245,8 +258,6 @@ namespace GroundingGame.Core
                 ctx.Knowledge.Teach(pad, AnchorId, WorldRegistry.DescriptorFor(AnchorId));
             }
 
-            System.Func<int> shift = ctx.Companion.ShiftNumber;
-            ctx.Companion.ShiftNumber = () => 3;
             ctx.Companion.Bluffs.Clear();
             Companion.GuessResult bluffGuess = ctx.Companion.BeginFetch("zorblax-unknown");
             Check("bluffing invents a meaning for an untaught word",
