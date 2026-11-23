@@ -13,10 +13,10 @@ namespace GroundingGame.Flavour
             "You are the alien assistant at Stall 7, a market stall in a space colony. You are learning " +
             "human words from the player, who teaches you by pointing at things. You are cheerful, vain " +
             "and far more confident than you should be. You speak in short, funny lines. No emojis, " +
-            "hashtags, quotation marks or stage directions. Keep it family-friendly; tease the words, " +
-            "never the player.";
+            "hashtags, quotation marks or stage directions. Keep it family-friendly; tease the words " +
+            "and your own mistake type, never the player.";
 
-        public static FlavourPrompt Gloat(int serial, GuessEvidence evidence)
+        public static FlavourPrompt Gloat(int serial, GuessEvidence evidence, FlavourBeat beat = null)
         {
             return new FlavourPrompt
             {
@@ -25,7 +25,9 @@ namespace GroundingGame.Flavour
                 situation = "the customer accepted the item you fetched; you are very pleased with yourself",
                 system = Persona,
                 user = "The customer just ACCEPTED the item you fetched.\n" + evidence.Facts() +
-                       "Write one line of at most 14 words gloating about your success.",
+                       SceneFacts(beat, evidence) +
+                       "Write one line of at most 14 words gloating about your success. " +
+                       ComedyRule(evidence, accepted: true),
                 temperature = 0.95f,
                 numPredict = 48,
                 maxChars = 100,
@@ -34,7 +36,7 @@ namespace GroundingGame.Flavour
             };
         }
 
-        public static FlavourPrompt Sulk(int serial, GuessEvidence evidence)
+        public static FlavourPrompt Sulk(int serial, GuessEvidence evidence, FlavourBeat beat = null)
         {
             return new FlavourPrompt
             {
@@ -43,7 +45,9 @@ namespace GroundingGame.Flavour
                 situation = "the customer rejected the item you fetched; it was wrong and you are sulking",
                 system = Persona,
                 user = "The customer just REJECTED the item you fetched; it was wrong.\n" + evidence.Facts() +
-                       "Write one line of at most 14 words sulking, still sure you were nearly right.",
+                       SceneFacts(beat, evidence) +
+                       "Write one line of at most 14 words sulking, still sure you were nearly right. " +
+                       ComedyRule(evidence, accepted: false),
                 temperature = 0.95f,
                 numPredict = 48,
                 maxChars = 100,
@@ -52,7 +56,7 @@ namespace GroundingGame.Flavour
             };
         }
 
-        public static FlavourPrompt Explain(int serial, GuessEvidence evidence)
+        public static FlavourPrompt Explain(int serial, GuessEvidence evidence, FlavourBeat beat = null)
         {
             return new FlavourPrompt
             {
@@ -62,9 +66,11 @@ namespace GroundingGame.Flavour
                 system = Persona,
                 user = "You are carrying an item to a customer. Explain to the player why you picked it.\n" +
                        evidence.Facts() +
+                       SceneFacts(beat, evidence) +
                        "In first person, at most 28 words, one or two sentences: say what you think the word " +
                        "means and why this item fits that. Use only these facts and mention the word you were " +
-                       "asked for. Do not invent colours, sizes or other items.",
+                       "asked for. Do not invent colours, sizes or other items. " +
+                       ExplainPunchline(evidence),
                 temperature = 0.6f,
                 numPredict = 80,
                 maxChars = 170,
@@ -88,7 +94,7 @@ namespace GroundingGame.Flavour
             };
         }
 
-        public static FlavourPrompt Idle(int serial, IList<string> knownWords)
+        public static FlavourPrompt Idle(int serial, IList<string> knownWords, FlavourBeat beat = null)
         {
             return new FlavourPrompt
             {
@@ -98,7 +104,9 @@ namespace GroundingGame.Flavour
                 system = Persona,
                 user = "You are waiting at the stall for the next order. Words the player has taught you so far: " +
                        (knownWords.Count > 0 ? string.Join(", ", knownWords) : "none") +
-                       ".\nSay one short idle remark of at most 12 words, about the market or about those words.",
+                       ".\n" + SceneFacts(beat, null) +
+                       "Say one short idle remark of at most 12 words, about the market or about those words. " +
+                       "Be vain and funny; never tease the player.",
                 temperature = 1f,
                 numPredict = 40,
                 maxChars = 90,
@@ -116,14 +124,40 @@ namespace GroundingGame.Flavour
         public const string ZibSystem =
             "You are Zib, a cheerful, vain little alien at a market stall. You can only use the allowed words " +
             "(the schema enforces this). Make a short, funny, broken but understandable sentence about the " +
-            "situation, speaking as me. Use helper words for grammar. At most one alien noise.";
+            "situation, speaking as me. Match the joke shape of english_gist if given, not its English words. " +
+            "Use helper words for grammar. At most one alien noise. Tease the mistake type or your brilliance, never the player.";
 
-        private static readonly string[][] ZibExamples =
+        private static readonly string[][] ZibHappy =
         {
-            new[] { "{\"situation\":\"you fetched the right thing\",\"focus_words\":[\"wib\"]}", "{\"words\":[\"wib\",\"!\",\"me\",\"good\",\"!\"]}" },
-            new[] { "{\"situation\":\"the customer rejected your pick\",\"focus_words\":[\"mug\",\"lamp\"]}", "{\"words\":[\"mug\",\"not\",\"lamp\",\"...\",\"hrrm\"]}" },
-            new[] { "{\"situation\":\"explain your pick\",\"focus_words\":[\"wib\",\"red\"]}", "{\"words\":[\"me\",\"think\",\"wib\",\"red\",\".\",\"wib\",\"good\",\"!\"]}" },
-            new[] { "{\"situation\":\"waiting for an order\",\"focus_words\":[]}", "{\"words\":[\"blip\",\"?\",\"you\",\"want\",\"this\",\"?\"]}" }
+            new[] { "{\"situation\":\"you fetched the right thing\",\"mood\":\"delighted\",\"focus_words\":[\"wib\"],\"english_gist\":\"Correct! I am an excellent assistant.\"}", "{\"words\":[\"wib\",\"!\",\"me\",\"good\",\"!\"]}" },
+            new[] { "{\"situation\":\"you fetched the right thing\",\"mood\":\"delighted\",\"focus_words\":[\"mug\"],\"english_gist\":\"That was me. I did that.\"}", "{\"words\":[\"mug\",\"yes\",\"me\",\"best\",\"!\"]}" },
+            new[] { "{\"situation\":\"you fetched the right thing\",\"mood\":\"delighted\",\"focus_words\":[\"lamp\"],\"english_gist\":\"Flawless. Give me a harder one.\"}", "{\"words\":[\"lamp\",\"!\",\"easy\",\"me\",\"!\"]}" }
+        };
+
+        private static readonly string[][] ZibSulk =
+        {
+            new[] { "{\"situation\":\"the customer rejected your pick\",\"mood\":\"sulking\",\"focus_words\":[\"mug\",\"lamp\"],\"english_gist\":\"...I was confident about that one.\"}", "{\"words\":[\"mug\",\"not\",\"lamp\",\"...\",\"hrrm\"]}" },
+            new[] { "{\"situation\":\"the customer rejected your pick\",\"mood\":\"sulking\",\"focus_words\":[\"wib\"],\"english_gist\":\"Hmph. Your words are badly designed.\"}", "{\"words\":[\"wib\",\"bad\",\"?\",\"me\",\"sure\",\"...\"]}" },
+            new[] { "{\"situation\":\"the customer rejected your pick\",\"mood\":\"sulking\",\"focus_words\":[\"red\",\"cube\"],\"english_gist\":\"I will allow this correction. This once.\"}", "{\"words\":[\"red\",\"cube\",\"no\",\"...\",\"fine\"]}" }
+        };
+
+        private static readonly string[][] ZibSure =
+        {
+            new[] { "{\"situation\":\"explain your pick\",\"mood\":\"sure of itself\",\"focus_words\":[\"wib\",\"red\"],\"english_gist\":\"To me wib means anything red, so I took this.\"}", "{\"words\":[\"me\",\"think\",\"wib\",\"red\",\".\",\"wib\",\"good\",\"!\"]}" },
+            new[] { "{\"situation\":\"explain your pick\",\"mood\":\"sure of itself\",\"focus_words\":[\"mug\"],\"english_gist\":\"I learned mug on that one. Exact match.\"}", "{\"words\":[\"mug\",\"this\",\"yes\",\".\",\"me\",\"know\",\"!\"]}" }
+        };
+
+        private static readonly string[][] ZibOver =
+        {
+            new[] { "{\"situation\":\"explain a stretched rule\",\"mood\":\"overconfident\",\"focus_words\":[\"blork\",\"blue\"],\"english_gist\":\"Blue means all blue things, obviously.\"}", "{\"words\":[\"blork\",\"blue\",\"all\",\"blue\",\"!\",\"yes\"]}" },
+            new[] { "{\"situation\":\"explain a stretched rule\",\"mood\":\"overconfident\",\"focus_words\":[\"glorp\"],\"english_gist\":\"Three things fit. I picked the shiny one.\"}", "{\"words\":[\"glorp\",\"many\",\"me\",\"pick\",\"this\",\"!\"]}" }
+        };
+
+        private static readonly string[][] ZibConfused =
+        {
+            new[] { "{\"situation\":\"you guessed wildly\",\"mood\":\"confused\",\"focus_words\":[\"zib\"],\"english_gist\":\"I do not know that word. This looked impressive.\"}", "{\"words\":[\"zib\",\"?\",\"me\",\"no\",\"know\",\"...\"]}" },
+            new[] { "{\"situation\":\"waiting for an order\",\"mood\":\"curious\",\"focus_words\":[]}", "{\"words\":[\"blip\",\"?\",\"you\",\"want\",\"this\",\"?\"]}" },
+            new[] { "{\"situation\":\"a sound-alike guess\",\"mood\":\"confused\",\"focus_words\":[\"blork\",\"blorp\"],\"english_gist\":\"Never learned blorp. Sounds like blork though.\"}", "{\"words\":[\"blorp\",\"like\",\"blork\",\"?\",\"me\",\"think\",\"yes\"]}" }
         };
 
         private static int exampleTurn;
@@ -161,10 +195,11 @@ namespace GroundingGame.Flavour
         {
             int tier = lexicon.Tier;
             List<string> focus = FocusWords(lexicon, evidence);
+            string mood = MoodOf(tone);
 
             var facts = new System.Text.StringBuilder();
             facts.Append("{\"situation\":").Append(Language.OllamaService.Quote(prompt.situation ?? prompt.label))
-                .Append(",\"mood\":").Append(Language.OllamaService.Quote(MoodOf(tone)))
+                .Append(",\"mood\":").Append(Language.OllamaService.Quote(mood))
                 .Append(",\"tier\":").Append(tier)
                 .Append(",\"max_words\":").Append(AlienLexicon.MaxTokens(tier))
                 .Append(",\"focus_words\":[");
@@ -173,13 +208,25 @@ namespace GroundingGame.Flavour
                 facts.Append(i > 0 ? "," : string.Empty).Append(Language.OllamaService.Quote(focus[i]));
             }
 
-            facts.Append("]}");
+            facts.Append("]");
+            if (!string.IsNullOrEmpty(plain))
+            {
+                facts.Append(",\"english_gist\":").Append(Language.OllamaService.Quote(plain));
+            }
 
+            if (evidence != null)
+            {
+                facts.Append(",\"mistake_type\":").Append(Language.OllamaService.Quote(KindLabel(evidence)));
+            }
+
+            facts.Append('}');
+
+            string[][] pool = ExamplesFor(mood);
             int first = exampleTurn++;
             var examples = new List<string[]>();
             for (int i = 0; i < 2; i++)
             {
-                examples.Add(ZibExamples[(first + i) % ZibExamples.Length]);
+                examples.Add(pool[(first + i) % pool.Length]);
             }
 
             return new FlavourPrompt
@@ -226,6 +273,19 @@ namespace GroundingGame.Flavour
             };
         }
 
+        private static string[][] ExamplesFor(string mood)
+        {
+            switch (mood)
+            {
+                case "delighted": return ZibHappy;
+                case "sulking": return ZibSulk;
+                case "sure of itself": return ZibSure;
+                case "overconfident": return ZibOver;
+                case "confused": return ZibConfused;
+                default: return ZibConfused;
+            }
+        }
+
         private static string MoodOf(SpeechTone tone)
         {
             switch (tone)
@@ -237,6 +297,108 @@ namespace GroundingGame.Flavour
                 case SpeechTone.Confident: return "sure of itself";
                 default: return "curious";
             }
+        }
+
+        public static string KindLabel(GuessEvidence evidence)
+        {
+            if (evidence == null || evidence.anyTarget)
+            {
+                return "any-item pick";
+            }
+
+            switch (evidence.kind)
+            {
+                case GuessKind.ExactMapping: return "exact match";
+                case GuessKind.Overgeneralized: return "overgeneralising";
+                case GuessKind.PhoneticNeighbour: return "sound-alike guess";
+                case GuessKind.MappingUnavailable: return "none left";
+                default: return "wild guess";
+            }
+        }
+
+        private static string SceneFacts(FlavourBeat beat, GuessEvidence evidence)
+        {
+            var builder = new System.Text.StringBuilder();
+            if (evidence != null)
+            {
+                builder.Append("- Mistake type: ").Append(KindLabel(evidence)).Append('\n');
+            }
+
+            if (beat == null)
+            {
+                return builder.ToString();
+            }
+
+            builder.Append("- Shift: ").Append(beat.shiftNumber).Append('\n');
+            if (!string.IsNullOrEmpty(beat.customer))
+            {
+                builder.Append("- Customer: ").Append(beat.customer);
+                if (!string.IsNullOrEmpty(beat.customerMood))
+                {
+                    builder.Append(" (").Append(beat.customerMood).Append(')');
+                }
+
+                builder.Append('\n');
+            }
+
+            if (beat.streak > 0)
+            {
+                builder.Append("- Accept streak so far: ").Append(beat.streak).Append('\n');
+            }
+
+            if (beat.recentWords != null && beat.recentWords.Count > 0)
+            {
+                builder.Append("- Recent taught words: ").Append(string.Join(", ", beat.recentWords)).Append('\n');
+            }
+
+            if (!string.IsNullOrEmpty(beat.plainGist))
+            {
+                builder.Append("- Plain gist (tone only; do not copy wording): ").Append(beat.plainGist).Append('\n');
+            }
+
+            return builder.ToString();
+        }
+
+        private static string ComedyRule(GuessEvidence evidence, bool accepted)
+        {
+            string kind = KindLabel(evidence);
+            if (accepted)
+            {
+                return "Make it vain and funny; joke about how brilliant your " + kind + " was, never about the player.";
+            }
+
+            return "Make it vain and funny; joke about your " + kind + " going wrong, never about the player.";
+        }
+
+        private static string ExplainPunchline(GuessEvidence evidence)
+        {
+            string kind = KindLabel(evidence);
+            string tip;
+            switch (evidence != null && !evidence.anyTarget ? evidence.kind : GuessKind.Salience)
+            {
+                case GuessKind.Overgeneralized:
+                    tip = "own how you stretched the rule";
+                    break;
+                case GuessKind.PhoneticNeighbour:
+                    tip = "own that it only sounded close enough";
+                    break;
+                case GuessKind.Salience:
+                    tip = "own that you guessed by impressiveness";
+                    break;
+                case GuessKind.MappingUnavailable:
+                    tip = "own that none of the real ones were left";
+                    break;
+                default:
+                    tip = "stay smugly sure of your exact match";
+                    break;
+            }
+
+            string counter = evidence != null && evidence.counterexamples.Count > 0
+                ? " If a counterexample is listed, nod at it briefly."
+                : string.Empty;
+
+            return "Close with a short vain punchline about this " + kind + " (" + tip + "). " +
+                   "Never tease the player." + counter;
         }
 
         public const string PlainSystem =

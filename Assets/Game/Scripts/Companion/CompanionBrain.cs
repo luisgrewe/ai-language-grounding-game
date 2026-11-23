@@ -125,6 +125,9 @@ namespace GroundingGame.Companion
         /// </summary>
         public event Action<string, string, SpeechTone> SpokeWithGist;
 
+        /// <summary>Brief waiting cue while an explain line is being written; no gameplay effect.</summary>
+        public event Action<SpeechTone> CueThinking;
+
         /// <summary>Set only while a line is being raised, when it needs a bubble label other than its tone's.</summary>
         public string SpeechLabel { get; private set; }
 
@@ -232,7 +235,12 @@ namespace GroundingGame.Companion
         /// <summary>The current shift, for the translator subtitle and for when bluffing starts.</summary>
         public Func<int> ShiftNumber { get; set; }
 
+        /// <summary>Want-board slot number for a customer (1-based), when the stall is wired.</summary>
+        public Func<Customer, int> CustomerSlot { get; set; }
+
         public int CurrentShift { get { return ShiftNumber != null ? ShiftNumber() : 1; } }
+
+        private Customer fetchRecipient;
 
         public void Say(string line, SpeechTone tone = SpeechTone.Neutral)
         {
@@ -464,6 +472,7 @@ namespace GroundingGame.Companion
             }
 
             LastFetchWord = word;
+            fetchRecipient = recipient;
             GuessResult guess = Guesser.Resolve(word, transform.position, color);
 
             if (RetargetFetch != null && guess != null && guess.target != null)
@@ -600,8 +609,56 @@ namespace GroundingGame.Companion
             DropVerdictLines();
             gloatPlain = BarkLibrary.Pick(BarkLibrary.Gloat);
             sulkPlain = BarkLibrary.Pick(BarkLibrary.Sulk);
-            gloatTicket = Flavour.Request(Voiced(AlienPrompts.Gloat(FetchSerial, LastEvidence), LastEvidence, SpeechTone.Happy, gloatPlain));
-            sulkTicket = Flavour.Request(Voiced(AlienPrompts.Sulk(FetchSerial, LastEvidence), LastEvidence, SpeechTone.Sad, sulkPlain));
+            gloatTicket = Flavour.Request(Voiced(
+                AlienPrompts.Gloat(FetchSerial, LastEvidence, BeatFor(gloatPlain)), LastEvidence, SpeechTone.Happy, gloatPlain));
+            sulkTicket = Flavour.Request(Voiced(
+                AlienPrompts.Sulk(FetchSerial, LastEvidence, BeatFor(sulkPlain)), LastEvidence, SpeechTone.Sad, sulkPlain));
+        }
+
+        /// <summary>Scene facts for the model: shift, customer mood, streak, recent words, plain gist.</summary>
+        private FlavourBeat BeatFor(string plainGist)
+        {
+            var beat = new FlavourBeat
+            {
+                shiftNumber = CurrentShift,
+                streak = MarketJuice.Streak,
+                plainGist = plainGist,
+                recentWords = RecentTaughtWords(3)
+            };
+
+            if (fetchRecipient != null)
+            {
+                int slot = CustomerSlot != null ? CustomerSlot(fetchRecipient) : 0;
+                beat.customer = slot > 0 ? "customer " + slot : "a waiting customer";
+                float patience = fetchRecipient.PatienceFraction;
+                beat.customerMood = patience > 0.6f ? "calm" : patience > 0.3f ? "restless" : "impatient";
+            }
+
+            return beat;
+        }
+
+        private List<string> RecentTaughtWords(int max)
+        {
+            var all = new List<string>();
+            if (Knowledge == null)
+            {
+                return all;
+            }
+
+            foreach (string word in Knowledge.Words)
+            {
+                if (TextSafety.IsAcceptableTeachWord(word))
+                {
+                    all.Add(word);
+                }
+            }
+
+            if (all.Count <= max)
+            {
+                return all;
+            }
+
+            return all.GetRange(all.Count - max, max);
         }
 
         /// <summary>
@@ -648,7 +705,8 @@ namespace GroundingGame.Companion
                     }
                 }
 
-                idleTicket = Flavour.Request(Voiced(AlienPrompts.Idle(++idleSerial, known), null, SpeechTone.Neutral, IdleGist));
+                idleTicket = Flavour.Request(Voiced(
+                    AlienPrompts.Idle(++idleSerial, known, BeatFor(IdleGist)), null, SpeechTone.Neutral, IdleGist));
             }
         }
 
@@ -672,7 +730,9 @@ namespace GroundingGame.Companion
             int serial = FetchSerial;
             GuessEvidence evidence = LastEvidence;
             SpeechTone tone = ToneFor(guess.kind);
-            Flavour.Generate(Voiced(AlienPrompts.Explain(serial, evidence), evidence, tone, evidence.Template()), 2f, evidence.Template, line =>
+            string template = evidence.Template();
+            CueThinking?.Invoke(tone);
+            Flavour.Generate(Voiced(AlienPrompts.Explain(serial, evidence, BeatFor(template)), evidence, tone, template), 2f, () => template, line =>
             {
                 if (serial == FetchSerial && line != null)
                 {

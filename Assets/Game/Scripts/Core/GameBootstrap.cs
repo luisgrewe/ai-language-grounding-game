@@ -260,6 +260,7 @@ namespace GroundingGame.Core
             companion.Flavour = flavourService;
             companion.Lexicon = new AlienLexicon(companion.Knowledge);
             companion.ShiftNumber = () => ctx != null && ctx.Profile != null ? ctx.Profile.shiftNumber : 1;
+            companion.CustomerSlot = c => stall != null ? stall.SlotNumberFor(c) : 0;
 
             FeatureFlags.Changed += ConnectFlavourIfNeeded;
             ConnectFlavourIfNeeded();
