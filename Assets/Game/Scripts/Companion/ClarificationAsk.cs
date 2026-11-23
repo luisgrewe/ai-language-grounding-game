@@ -16,16 +16,25 @@ namespace GroundingGame.Companion
     /// <summary>Builds the question from an unlocked hypothesis on the anchor object.</summary>
     public static class ClarificationProbe
     {
-        public static bool ShouldAsk(VocabularyEntry entry)
+        /// <summary>
+        /// Ask-when-unsure is a Shift 2 feature (colour/shape ambiguity). Later shifts keep
+        /// normal matching and E correction without the clarification card.
+        /// </summary>
+        public static bool ShouldAsk(VocabularyEntry entry, int shiftNumber)
         {
+            if (shiftNumber != 2)
+            {
+                return false;
+            }
+
             return entry != null && entry.hypothesis != null && !entry.hypothesis.axisLocked &&
                    entry.hypothesis.axis != GeneralizationAxis.Exact &&
                    entry.hypothesis.anchorDescriptor != null;
         }
 
-        public static ClarificationAsk Build(VocabularyEntry entry, Action<GeneralizationAxis> choose)
+        public static ClarificationAsk Build(VocabularyEntry entry, Action<GeneralizationAxis> choose, int shiftNumber)
         {
-            if (!ShouldAsk(entry))
+            if (!ShouldAsk(entry, shiftNumber))
             {
                 return null;
             }

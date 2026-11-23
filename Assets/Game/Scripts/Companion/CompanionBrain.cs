@@ -398,7 +398,7 @@ namespace GroundingGame.Companion
             if (FeatureFlags.AskWhenUnsure && waitingClarification == null)
             {
                 VocabularyEntry entry = Knowledge.Find(word);
-                ClarificationAsk ask = ClarificationProbe.Build(entry, axis => AnswerClarification(axis));
+                ClarificationAsk ask = ClarificationProbe.Build(entry, axis => AnswerClarification(axis), CurrentShift);
                 if (ask != null && ClarificationNeeded != null)
                 {
                     waitingClarification = new PendingFetch
