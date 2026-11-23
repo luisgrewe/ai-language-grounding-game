@@ -7,7 +7,6 @@ using GroundingGame.Persistence;
 using GroundingGame.Player;
 using GroundingGame.Stall;
 using GroundingGame.Teaching;
-using GroundingGame.Voice;
 using GroundingGame.World;
 
 namespace GroundingGame.Core
@@ -48,9 +47,6 @@ namespace GroundingGame.Core
 
         /// <summary>Careful-order proposals and examples.</summary>
         public CareController Care;
-
-        /// <summary>Local whisper.cpp client for voice orders; may be offline.</summary>
-        public WhisperClient Whisper;
 
         /// <summary>The F3 overlay; null until the interface is wired.</summary>
         public UI.BrainView Brain;

@@ -10,7 +10,6 @@ using GroundingGame.Player;
 using GroundingGame.Stall;
 using GroundingGame.Teaching;
 using GroundingGame.UI;
-using GroundingGame.Voice;
 using GroundingGame.World;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -69,8 +68,6 @@ namespace GroundingGame.Core
         [Tooltip("Customers ask for fragile, dangerous or living items to be handled with care.")]
         [SerializeField] private bool beCareful = true;
         [SerializeField] private CareProposer careProposer = CareProposer.Llm;
-        [Tooltip("Hold V in the order panel to speak the order (needs the local whisper server).")]
-        [SerializeField] private bool voice = true;
 
         private GameContext ctx;
         private OllamaService ollama;
@@ -135,8 +132,7 @@ namespace GroundingGame.Core
                 askWhenUnsure = askWhenUnsure,
                 bluffing = bluffing,
                 beCareful = beCareful,
-                careProposer = careProposer,
-                voice = voice
+                careProposer = careProposer
             }));
             Debug.Log("[GameBootstrap] Features: " + FeatureFlags.Snapshot().Describe());
 
@@ -205,14 +201,6 @@ namespace GroundingGame.Core
 
             companion.Care = care;
             ctx.Care = care;
-
-            WhisperClient whisper = gameObject.GetComponent<WhisperClient>();
-            if (whisper == null)
-            {
-                whisper = gameObject.AddComponent<WhisperClient>();
-            }
-
-            ctx.Whisper = whisper;
 
             WireInterface();
             WireGameplay();
@@ -308,9 +296,9 @@ namespace GroundingGame.Core
             pauseMenu.Initialize(ctx);
             CreateBrainView();
             CreatePhaseTwoCards();
-            instructPrompt.BindVoice(ctx.Whisper, () => FeatureFlags.Voice);
 
             teach.TeachPromptRequested += OpenTeachPrompt;
+            teach.Taught += OnWordTaught;
             instruct.InstructPromptRequested += OpenInstructPrompt;
             instruct.FreeTextInterpreted += OpenStructuredPrompt;
 
@@ -579,12 +567,30 @@ namespace GroundingGame.Core
             return anchor != null ? anchor.DisplayName : null;
         }
 
+        private void OnWordTaught(TeachReport report)
+        {
+            string word = report != null && report.entry != null ? report.entry.Word : null;
+            bool waiting = stall != null && stall.FindWaiting() != null;
+            instruct.NoteTeachPrefill(word, waiting);
+        }
+
         private void OpenInstructPrompt()
         {
             string word = WaitingWord();
             instruct.HintWord = word;
             ActionProposal heard = instruct.TakePendingHeard();
-            OpenStructuredPrompt(heard ?? new ActionProposal { targetWord = word });
+            if (heard != null)
+            {
+                OpenStructuredPrompt(heard);
+                return;
+            }
+
+            // Prefer a just-taught noun (customer was already waiting) over the unknown-order hint.
+            string prefill = instruct.PendingPrefillWord;
+            OpenStructuredPrompt(new ActionProposal
+            {
+                targetWord = !string.IsNullOrEmpty(prefill) ? prefill : word
+            });
         }
 
         /// <summary>The optional F2 mode: type the order, then review what was understood in the selector.</summary>

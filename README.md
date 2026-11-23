@@ -9,10 +9,10 @@ Product name in builds: **Stall 7**. Scene: `ColonyMarket`.
 | | |
 |---|---|
 | Unity | **6000.6.2f1** (Unity 6) — see `ProjectSettings/ProjectVersion.txt` |
-| OS | Developed on macOS. Local Ollama + whisper.cpp scripts assume a Unix shell (`brew` for Whisper). |
-| Optional AI | [Ollama](https://ollama.com/) for free-text orders / flavour; [whisper.cpp](https://github.com/ggerganov/whisper.cpp) for voice |
+| OS | Developed on macOS. Local Ollama scripts assume a Unix shell. |
+| Optional AI | [Ollama](https://ollama.com/) for free-text orders / flavour |
 
-Without Ollama, the game still plays: **T** opens the three-field selector. Free-text (**F2**) and LLM flavour need Ollama. Voice needs Whisper (see below).
+Without Ollama, the game still plays: **T** opens the three-field selector. Free-text (**F2**) falls back to simple templates when the LLM is offline; flavour needs Ollama.
 
 ## Open & play
 
@@ -20,7 +20,7 @@ Without Ollama, the game still plays: **T** opens the three-field selector. Free
 2. Open `Assets/Scenes/ColonyMarket.unity`.
 3. Press **Play**.
 
-On the bootstrap object you can toggle `useLocalLlm`, set `ollamaModel`, and flip phase-2 feature defaults (flavour, voice, etc.).
+On the bootstrap object you can toggle `useLocalLlm`, set `ollamaModel`, and flip phase-2 feature defaults (flavour, etc.).
 
 ## Before you play — local AI backends
 
@@ -37,15 +37,7 @@ Unity talks to `http://localhost:11434`.
 
 Check: `curl http://localhost:11434/api/tags`
 
-**T** (structured selector) works with the LLM off or offline. **F2** (type an order) needs Ollama + the model.
-
-### Whisper (optional voice)
-
-Hold **V** in the F2 order box to dictate. Full detail: [docs/VOICE_SETUP.md](docs/VOICE_SETUP.md).
-
-1. Once: `brew install whisper.cpp`, then `./scripts/start-whisper.sh --download` (~465 MB model → `tools/whisper/models/`, gitignored).
-2. Each session: `./scripts/start-whisper.sh` → `http://127.0.0.1:8080/inference`
-3. Allow mic access when macOS prompts (Unity Editor or Stall 7 player → **System Settings → Privacy & Security → Microphone**).
+**T** (structured selector) works with the LLM off or offline. **F2** (type an order) uses rules first for simple sentences (e.g. “bring the customer a lamp” → lamp), then the LLM with a hard ~10s timeout if needed.
 
 ## Controls
 
@@ -55,16 +47,15 @@ Hold **V** in the F2 order box to dictate. Full detail: [docs/VOICE_SETUP.md](do
 | **Left click** | Pick up / hand over |
 | **E** | Teach a word (point at object first) |
 | **T** | Send order — structured selector (word / color / customer) |
-| **F2** | Free-text order (when LLM path is available); toggle type ↔ choices in the order panel |
-| **Hold V** | Dictate into the F2 free-text box (voice flag on + whisper-server running) |
+| **F2** | Free-text order (type); toggle type ↔ choices in the order panel |
 | **1 / 2 / 3** | Cycle selector rows |
 | **Enter** | Confirm |
 | **R** | Interrupt / correct a wrong guess |
 | **Tab** | Vocabulary / beliefs |
 | **F3** | Brain view (what the model was asked / answered) |
-| **Esc** | Cancel prompt / pause |
+| **Esc** | Cancel prompt / abort hung free-text understand / pause |
 
-Hints also appear on the order panel (including **hold V  talk** when voice is enabled) and in the pause menu.
+Hints also appear on the order panel and in the pause menu.
 
 ## Feature flags / CLI
 
@@ -79,7 +70,6 @@ Inspector defaults on `GameBootstrap` are on for phase-2 features. Override when
 | `-bluff on\|off` | Confident bluffing (from shift 3) |
 | `-careful on\|off` | Careful / fragile handling |
 | `-careproposer llm\|nn\|ask` | Who proposes careful handling |
-| `-voice on\|off` | Hold-V voice orders |
 
 Example: `-baseline -flavour on` → baseline plus flavour only.
 
@@ -93,5 +83,4 @@ Flavour can also be toggled in the pause menu. Flags are logged per shift for pl
 
 ## Docs
 
-- [docs/VOICE_SETUP.md](docs/VOICE_SETUP.md) — Whisper install, health check, troubleshooting
 - `PROGRESS_SINCE_SPRINT2.md` — private working log (**gitignored**; not in the repo for teammates who only clone)

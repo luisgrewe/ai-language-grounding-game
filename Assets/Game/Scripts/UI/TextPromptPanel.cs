@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using GroundingGame.Core;
-using GroundingGame.Voice;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -33,11 +32,6 @@ namespace GroundingGame.UI
         private RectTransform choices;
         private readonly List<Action> cycleChoice = new List<Action>();
         private Action onStructuredConfirm;
-        private WhisperClient whisper;
-        private Func<bool> voiceEnabled;
-        private bool voiceArmed;
-        private float voiceHoldStarted;
-        private const float VoiceArmSeconds = 0.28f;
 
         public string SelectedTarget { get; private set; }
 
@@ -110,66 +104,6 @@ namespace GroundingGame.UI
 
         public TMP_InputField Field { get { return field; } }
 
-        /// <summary>Hold V while the free-text order box is open to dictate into it.</summary>
-        public void BindVoice(WhisperClient client, Func<bool> enabled)
-        {
-            if (whisper != null)
-            {
-                whisper.Transcribed -= OnVoiceTranscript;
-                whisper.Failed -= OnVoiceFailed;
-            }
-
-            whisper = client;
-            voiceEnabled = enabled;
-            if (whisper != null)
-            {
-                whisper.Transcribed += OnVoiceTranscript;
-                whisper.Failed += OnVoiceFailed;
-            }
-        }
-
-        private void OnDestroy()
-        {
-            if (whisper == null)
-            {
-                return;
-            }
-
-            whisper.Transcribed -= OnVoiceTranscript;
-            whisper.Failed -= OnVoiceFailed;
-        }
-
-        private void OnVoiceTranscript(string text)
-        {
-            if (!open || field == null || string.IsNullOrEmpty(text))
-            {
-                return;
-            }
-
-            field.text = text.Trim();
-            field.caretPosition = field.text.Length;
-            hintLabel.text = "voice → edit if needed, then ENTER";
-            field.ActivateInputField();
-            field.Select();
-        }
-
-        private void OnVoiceFailed(string error)
-        {
-            if (!open || hintLabel == null)
-            {
-                return;
-            }
-
-            hintLabel.text = string.IsNullOrEmpty(error)
-                ? "voice failed — type instead, then ENTER"
-                : "voice failed (" + error + ") — type, then ENTER";
-            if (field != null)
-            {
-                field.ActivateInputField();
-                field.Select();
-            }
-        }
-
         public void Prefill(string text)
         {
             if (field != null)
@@ -223,18 +157,13 @@ namespace GroundingGame.UI
 
             titleLabel.text = title;
             subtitleLabel.text = subtitle;
-            bool showVoiceHint = voiceEnabled != null && voiceEnabled() && whisper != null;
             if (switchToChoices == null)
             {
-                hintLabel.text = showVoiceHint
-                    ? "ENTER  confirm        hold V  talk        ESC  cancel"
-                    : "ENTER  confirm        ESC  cancel";
+                hintLabel.text = "ENTER  confirm        ESC  cancel";
             }
             else
             {
-                hintLabel.text = showVoiceHint
-                    ? "ENTER  send        hold V  talk        F2  choices        ESC  cancel"
-                    : "ENTER  send        F2  use choices        ESC  cancel";
+                hintLabel.text = "ENTER  send        F2  use choices        ESC  cancel";
             }
 
             if (field.placeholder != null)
@@ -347,43 +276,6 @@ namespace GroundingGame.UI
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
             {
                 Confirm();
-                return;
-            }
-
-            bool voiceOn = voiceEnabled != null && voiceEnabled() && whisper != null && onConfirm != null &&
-                           (choices == null || !choices.gameObject.activeSelf);
-            if (voiceOn && keyboard.vKey.isPressed)
-            {
-                // Delay arming so typing words with a "v" (deliver, move, …) does not start the mic.
-                if (!voiceArmed)
-                {
-                    if (voiceHoldStarted <= 0f)
-                    {
-                        voiceHoldStarted = Time.unscaledTime;
-                    }
-                    else if (Time.unscaledTime - voiceHoldStarted >= VoiceArmSeconds)
-                    {
-                        voiceArmed = true;
-                        if (field != null)
-                        {
-                            field.text = (field.text ?? string.Empty).TrimEnd('v', 'V');
-                            field.DeactivateInputField();
-                        }
-
-                        hintLabel.text = "listening… release V";
-                        whisper.BeginHold();
-                    }
-                }
-            }
-            else
-            {
-                voiceHoldStarted = 0f;
-                if (voiceArmed)
-                {
-                    voiceArmed = false;
-                    hintLabel.text = "transcribing…";
-                    whisper.EndHold();
-                }
             }
         }
 
@@ -416,6 +308,11 @@ namespace GroundingGame.UI
 
         private void Cancel()
         {
+            if (hintLabel != null)
+            {
+                hintLabel.text = string.Empty;
+            }
+
             Action callback = onCancel;
             CloseImmediate(true);
 
@@ -427,13 +324,10 @@ namespace GroundingGame.UI
 
         public void CloseImmediate(bool releaseGate)
         {
-            if (voiceArmed && whisper != null)
+            if (hintLabel != null)
             {
-                voiceArmed = false;
-                whisper.CancelHold();
+                hintLabel.text = string.Empty;
             }
-
-            voiceHoldStarted = 0f;
 
             if (backdropRect != null)
             {

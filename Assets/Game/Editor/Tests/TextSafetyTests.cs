@@ -74,11 +74,11 @@ namespace GroundingGame.EditorTests
         [Test]
         public void CommandLineBaselineTurnsEveryFeatureOff()
         {
-            var defaults = new FlagSet { flavour = true, taughtWordsSpeech = true, askWhenUnsure = true, bluffing = true, beCareful = true, voice = true };
+            var defaults = new FlagSet { flavour = true, taughtWordsSpeech = true, askWhenUnsure = true, bluffing = true, beCareful = true };
 
             FlagSet baseline = FeatureFlags.FromCommandLine(new[] { "game", "-baseline" }, defaults);
             Assert.IsFalse(baseline.flavour || baseline.taughtWordsSpeech || baseline.askWhenUnsure ||
-                           baseline.bluffing || baseline.beCareful || baseline.voice);
+                           baseline.bluffing || baseline.beCareful);
 
             FlagSet onlyFlavour = FeatureFlags.FromCommandLine(new[] { "game", "-baseline", "-flavour", "on" }, defaults);
             Assert.IsTrue(onlyFlavour.flavour);
