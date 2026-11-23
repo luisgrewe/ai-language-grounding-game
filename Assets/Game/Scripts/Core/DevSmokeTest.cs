@@ -255,6 +255,8 @@ namespace GroundingGame.Core
             yield return PressKey(Key.Enter);
 
             Check("Enter teaches the typed word", ctx.Knowledge.Knows(TestWord));
+            Check("teach with no customer leaves T un-prefilled",
+                string.IsNullOrEmpty(ctx.Instruct.PendingPrefillWord));
             Check("teach prompt closed", !prompt.IsOpen);
             Check("keyboard handed back to the player", !InputGate.UiCaptured);
 
@@ -482,6 +484,10 @@ namespace GroundingGame.Core
                 {
                     host.StartCoroutine(ReplyLater(onComplete));
                 }
+            }
+
+            public void Cancel()
+            {
             }
 
             private IEnumerator ReplyLater(System.Action<GroundingGame.Language.ActionProposal> onComplete)
@@ -737,6 +743,10 @@ namespace GroundingGame.Core
             ctx.Stall.CorrectionRequested += onCorrection;
 
             // Delegate, then stand back and let it be wrong if it wants to be.
+            // Teaching while the customer was waiting should prefill the noun field.
+            Check("teach-with-customer arms a T noun prefill",
+                ctx.Instruct.PendingPrefillWord == word);
+
             yield return PressKey(Key.T);
 
             TextPromptPanel orderPrompt = FindOpenPrompt();
@@ -756,6 +766,8 @@ namespace GroundingGame.Core
             }
             else
             {
+                Check("T opens with the just-taught noun prefilled", orderPrompt.SelectedTarget == word);
+
                 for (int choice = 0; choice < 64 && orderPrompt.SelectedTarget != word; choice++)
                 {
                     yield return PressKey(Key.Digit1);

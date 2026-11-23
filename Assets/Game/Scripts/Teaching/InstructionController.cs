@@ -21,6 +21,7 @@ namespace GroundingGame.Teaching
         [SerializeField] private float interpretTimeoutSeconds = 10f;
 
         private int requestVersion;
+        private Coroutine watchdogRoutine;
 
         public StallController Stall { get; set; }
         private SessionMetrics metrics;
@@ -41,7 +42,7 @@ namespace GroundingGame.Teaching
         public float InterpretTimeoutSeconds
         {
             get { return interpretTimeoutSeconds; }
-            set { interpretTimeoutSeconds = Mathf.Max(0.1f, value); }
+            set { interpretTimeoutSeconds = Mathf.Clamp(value, 0.1f, 10f); }
         }
 
         /// <summary>Raised when the player opens the instruct prompt.</summary>
@@ -57,6 +58,12 @@ namespace GroundingGame.Teaching
         /// <summary>The word a waiting customer is using, filled in by the bootstrap.</summary>
         public string HintWord { get; set; }
 
+        /// <summary>
+        /// One-shot noun for the next T selector after a successful teach while a customer was
+        /// already waiting. Cleared on confirm, cancel, or a later teach with nobody at the counter.
+        /// </summary>
+        public string PendingPrefillWord { get; private set; }
+
         public void Initialize(
             KnowledgeBase knowledgeBase,
             SessionMetrics sessionMetrics,
@@ -66,14 +73,42 @@ namespace GroundingGame.Teaching
             companion = brain;
         }
 
+        /// <summary>
+        /// Remembers a just-taught word for the next order only when a customer was present at teach
+        /// time. Teaching with an empty counter clears any leftover prefill so it cannot stick.
+        /// </summary>
+        public void NoteTeachPrefill(string word, bool customerAlreadyWaiting)
+        {
+            if (customerAlreadyWaiting && !string.IsNullOrEmpty(word))
+            {
+                PendingPrefillWord = word;
+                return;
+            }
+
+            PendingPrefillWord = null;
+        }
+
+        public void ClearPendingPrefill()
+        {
+            PendingPrefillWord = null;
+        }
+
         private void Update()
         {
+            // Esc always aborts a hung free-text interpret, even with no panel open.
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && IsInterpreting)
+            {
+                CancelPrompt();
+                RaiseNotice("Cancelled. Press T for the selector, or F2 to type again.");
+                return;
+            }
+
             if (InputGate.UiCaptured)
             {
                 return;
             }
 
-            Keyboard keyboard = Keyboard.current;
             if (keyboard == null)
             {
                 return;
@@ -87,8 +122,7 @@ namespace GroundingGame.Teaching
 
         public void OpenPrompt()
         {
-            requestVersion++;
-            IsInterpreting = false;
+            AbortInFlight();
 
             if (Stall == null || Stall.FindWaiting() == null)
             {
@@ -125,8 +159,8 @@ namespace GroundingGame.Teaching
         }
 
         /// <summary>
-        /// A typed order. Whatever happens (an answer, a timeout, no server, nonsense back) the result
-        /// comes back through <see cref="FreeTextInterpreted"/> so the player is never left waiting.
+        /// A typed order. Rules run first for simple sentences; the LLM is only used when templates
+        /// miss. Whatever happens, the result comes back through <see cref="FreeTextInterpreted"/>.
         /// </summary>
         public void SubmitFreeText(string text)
         {
@@ -141,12 +175,22 @@ namespace GroundingGame.Teaching
                 return;
             }
 
+            AbortInFlight();
             int version = ++requestVersion;
             IsInterpreting = true;
             PendingHeard = null;
             companion.EnterListening();
+
+            ActionProposal rules = templates.Parse(text);
+            if (rules.IsActionable)
+            {
+                companion.Say("I heard: " + Summarize(rules));
+                Finish(version, rules);
+                return;
+            }
+
             companion.Say("Hmm... let me work out what you meant.");
-            RaiseNotice("Thinking it over. Press T to choose instead.");
+            RaiseNotice("Understanding… Esc cancels. Or press T for choices.");
 
             if (!FreeTextAvailable)
             {
@@ -154,14 +198,34 @@ namespace GroundingGame.Teaching
                 return;
             }
 
-            StartCoroutine(Watchdog(version, text));
+            watchdogRoutine = StartCoroutine(Watchdog(version, text));
             freeText.Interpret(text, proposal =>
                 Finish(version, proposal ?? ActionProposal.Failed(text, InterpretFailure.UnparseableReply)));
         }
 
+        private static string Summarize(ActionProposal proposal)
+        {
+            if (proposal.anyTarget)
+            {
+                return "any item";
+            }
+
+            return string.IsNullOrEmpty(proposal.targetWord) ? "an order" : proposal.targetWord;
+        }
+
         private IEnumerator Watchdog(int version, string text)
         {
-            yield return new WaitForSecondsRealtime(interpretTimeoutSeconds);
+            yield return new WaitForSecondsRealtime(Mathf.Min(interpretTimeoutSeconds, 10f));
+            if (version != requestVersion)
+            {
+                yield break;
+            }
+
+            if (freeText != null)
+            {
+                freeText.Cancel();
+            }
+
             Finish(version, Fallback(text, InterpretFailure.TimedOut));
         }
 
@@ -179,6 +243,7 @@ namespace GroundingGame.Teaching
                 return;
             }
 
+            AbortWatchdog();
             requestVersion++;
             IsInterpreting = false;
             proposal.source = InputSource.Typed;
@@ -206,6 +271,8 @@ namespace GroundingGame.Teaching
 
         public void SubmitProposal(ActionProposal proposal)
         {
+            ClearPendingPrefill();
+
             if (proposal == null || !proposal.IsActionable)
             {
                 companion.SayInstruction("That was not an instruction I can act on.");
@@ -294,18 +361,37 @@ namespace GroundingGame.Teaching
 
         public void SetFreeTextInterpreter(IInstructionInterpreter interpreter)
         {
-            requestVersion++;
-            IsInterpreting = false;
+            AbortInFlight();
             freeText = interpreter;
         }
 
         public void CancelPrompt()
         {
-            requestVersion++;
-            IsInterpreting = false;
+            ClearPendingPrefill();
+            AbortInFlight();
             if (companion != null)
             {
                 companion.ReturnToFollow();
+            }
+        }
+
+        private void AbortInFlight()
+        {
+            requestVersion++;
+            IsInterpreting = false;
+            AbortWatchdog();
+            if (freeText != null)
+            {
+                freeText.Cancel();
+            }
+        }
+
+        private void AbortWatchdog()
+        {
+            if (watchdogRoutine != null)
+            {
+                StopCoroutine(watchdogRoutine);
+                watchdogRoutine = null;
             }
         }
 

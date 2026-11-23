@@ -28,7 +28,6 @@ namespace GroundingGame.Persistence
         public bool bluffing;
         public bool beCareful;
         public CareProposer careProposer;
-        public bool voice;
 
         public FlagSet Clone()
         {
@@ -43,8 +42,7 @@ namespace GroundingGame.Persistence
                    askWhenUnsure == other.askWhenUnsure &&
                    bluffing == other.bluffing &&
                    beCareful == other.beCareful &&
-                   careProposer == other.careProposer &&
-                   voice == other.voice;
+                   careProposer == other.careProposer;
         }
 
         public string Describe()
@@ -55,7 +53,6 @@ namespace GroundingGame.Persistence
             Append(builder, "asks when unsure", askWhenUnsure);
             Append(builder, "bluffing", bluffing);
             Append(builder, "be careful", beCareful);
-            Append(builder, "voice", voice);
 
             if (beCareful)
             {
@@ -110,8 +107,6 @@ namespace GroundingGame.Persistence
         public static bool BeCareful { get { return current.beCareful; } }
 
         public static CareProposer CareProposer { get { return current.careProposer; } }
-
-        public static bool Voice { get { return current.voice; } }
 
         public static FlagSet Snapshot()
         {
@@ -178,9 +173,6 @@ namespace GroundingGame.Persistence
                         break;
                     case "-careful":
                         flags.beCareful = on;
-                        break;
-                    case "-voice":
-                        flags.voice = on;
                         break;
                     case "-careproposer":
                         flags.careProposer = value == "nn" || value == "nearest" ? CareProposer.NearestNeighbour

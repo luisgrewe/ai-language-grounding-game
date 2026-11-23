@@ -68,5 +68,8 @@ namespace GroundingGame.Language
         /// Callback-based so a local model can take as long as it needs without blocking a frame.
         /// </summary>
         void Interpret(string text, Action<ActionProposal> onComplete);
+
+        /// <summary>Abort any in-flight interpret so the UI is never left waiting.</summary>
+        void Cancel();
     }
 }

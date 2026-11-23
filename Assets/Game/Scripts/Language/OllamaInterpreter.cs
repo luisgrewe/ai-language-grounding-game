@@ -27,6 +27,7 @@ namespace GroundingGame.Language
         };
 
         private OllamaService service;
+        private LlmHandle pending;
         private int slotCount = 3;
         private string schemaJson;
         private string systemPrompt;
@@ -124,6 +125,8 @@ namespace GroundingGame.Language
 
         public void Interpret(string text, Action<ActionProposal> onComplete)
         {
+            Cancel();
+
             if (!IsReady)
             {
                 onComplete?.Invoke(ActionProposal.Failed(text, InterpretFailure.BackendUnavailable));
@@ -131,11 +134,20 @@ namespace GroundingGame.Language
             }
 
             // A little slack so the instruction controller's own timeout is what the player sees.
-            service.Submit(LlmLane.Instruction, "parse order", "/api/chat", BuildChatBody(text), timeoutSeconds + 2f, result =>
+            pending = service.Submit(LlmLane.Instruction, "parse order", "/api/chat", BuildChatBody(text),
+                Mathf.Min(timeoutSeconds, 10f) + 1f, result =>
             {
+                pending = null;
+                if (result.preempted || result.error == "cancelled")
+                {
+                    return;
+                }
+
                 ActionProposal proposal = result.ok
                     ? OllamaReplyParser.ParseExtraction(result.content, text, slotCount)
-                    : ActionProposal.Failed(text, InterpretFailure.BackendUnavailable);
+                    : ActionProposal.Failed(text, result.timedOut
+                        ? InterpretFailure.TimedOut
+                        : InterpretFailure.BackendUnavailable);
                 proposal.source = InputSource.Typed;
                 proposal.interpretSeconds = result.seconds;
 
@@ -153,6 +165,19 @@ namespace GroundingGame.Language
 
                 onComplete?.Invoke(proposal);
             });
+        }
+
+        public void Cancel()
+        {
+            if (pending == null || service == null)
+            {
+                pending = null;
+                return;
+            }
+
+            LlmHandle handle = pending;
+            pending = null;
+            service.Cancel(handle);
         }
 
         /// <summary>The exact request body sent to /api/chat.</summary>

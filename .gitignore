@@ -121,7 +121,3 @@ InitTestScene*.unity*
 
 # Private progress log
 PROGRESS_SINCE_SPRINT2.md
-
-# Local whisper.cpp model weights (~465 MB); download via scripts/start-whisper.sh --download
-/tools/whisper/models/*.bin
-/tools/whisper/models/*.partial

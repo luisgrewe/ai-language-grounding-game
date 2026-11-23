@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using GroundingGame.Knowledge;
+using GroundingGame.World;
 
 namespace GroundingGame.Language
 {
@@ -20,11 +22,24 @@ namespace GroundingGame.Language
             "go get the", "go and get the",
             "grab me the", "grab the", "grab",
             "i need the", "i need a", "i need",
-            "pass me the", "pass the",
-            "hand me the", "hand me a"
+            "pass me the", "pass the", "pass customer",
+            "hand me the", "hand me a",
+            "deliver the", "deliver a", "deliver"
         };
 
         private static readonly string[] Fillers = { "please", "now", "quickly", "thanks", "thank you" };
+
+        private static readonly Regex CustomerSlot = new Regex(
+            @"\b(?:to\s+)?(?:the\s+)?(?:customer|slot)\s*(\d+)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex OrdinalCustomer = new Regex(
+            @"\b(?:the\s+)?(first|second|third|1st|2nd|3rd)\s+customer\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex BareCustomer = new Regex(
+            @"\b(?:to\s+)?(?:the\s+)?customer\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public string Name { get { return "Templates"; } }
 
@@ -36,6 +51,10 @@ namespace GroundingGame.Language
             {
                 onComplete(Parse(text));
             }
+        }
+
+        public void Cancel()
+        {
         }
 
         public ActionProposal Parse(string text)
@@ -50,20 +69,32 @@ namespace GroundingGame.Language
             normalized = StripTrailingPunctuation(normalized);
             normalized = StripFillers(normalized);
 
+            string color;
+            normalized = ExtractColor(normalized, out color);
+
+            int slot;
+            normalized = ExtractSlot(normalized, out slot);
+
             string remainder;
             if (TryStripPrefix(normalized, out remainder))
             {
                 remainder = StripArticles(remainder);
+                remainder = BareCustomer.Replace(remainder, " ").Trim();
+                remainder = StripArticles(CollapseSpaces(remainder));
 
                 if (string.IsNullOrEmpty(remainder))
                 {
                     return ActionProposal.Failed(text, InterpretFailure.NoTargetWord);
                 }
 
+                bool any = IsAnyTarget(remainder);
                 return new ActionProposal
                 {
                     actionType = GameActionType.Fetch,
-                    targetWord = remainder,
+                    targetWord = any ? string.Empty : remainder,
+                    anyTarget = any,
+                    color = color,
+                    recipientSlot = slot,
                     confidence = 0.9f,
                     rawText = text
                 };
@@ -77,12 +108,80 @@ namespace GroundingGame.Language
                 {
                     actionType = GameActionType.Fetch,
                     targetWord = bare,
+                    color = color,
+                    recipientSlot = slot,
                     confidence = 0.7f,
                     rawText = text
                 };
             }
 
             return ActionProposal.Failed(text, InterpretFailure.NoRecognisedAction);
+        }
+
+        private static bool IsAnyTarget(string word)
+        {
+            return word == "any" || word == "anything" || word == "something" ||
+                   word == "whatever" || word == "item" || word == "any item";
+        }
+
+        private static string ExtractColor(string input, out string color)
+        {
+            color = string.Empty;
+            foreach (ColorTag tag in Enum.GetValues(typeof(ColorTag)))
+            {
+                if (tag == ColorTag.None)
+                {
+                    continue;
+                }
+
+                string name = tag.ToString().ToLowerInvariant();
+                string pattern = @"\b" + Regex.Escape(name) + @"\b";
+                if (Regex.IsMatch(input, pattern, RegexOptions.IgnoreCase))
+                {
+                    color = name;
+                    return CollapseSpaces(Regex.Replace(input, pattern, " ", RegexOptions.IgnoreCase));
+                }
+            }
+
+            return input;
+        }
+
+        private static string ExtractSlot(string input, out int slot)
+        {
+            slot = 0;
+            Match numbered = CustomerSlot.Match(input);
+            if (numbered.Success)
+            {
+                int.TryParse(numbered.Groups[1].Value, out slot);
+                return CollapseSpaces(CustomerSlot.Replace(input, " "));
+            }
+
+            Match ordinal = OrdinalCustomer.Match(input);
+            if (ordinal.Success)
+            {
+                slot = OrdinalToSlot(ordinal.Groups[1].Value);
+                return CollapseSpaces(OrdinalCustomer.Replace(input, " "));
+            }
+
+            return input;
+        }
+
+        private static int OrdinalToSlot(string word)
+        {
+            switch (word.ToLowerInvariant())
+            {
+                case "first":
+                case "1st":
+                    return 1;
+                case "second":
+                case "2nd":
+                    return 2;
+                case "third":
+                case "3rd":
+                    return 3;
+                default:
+                    return 0;
+            }
         }
 
         private static bool TryStripPrefix(string input, out string remainder)
@@ -151,6 +250,11 @@ namespace GroundingGame.Language
         private static string StripTrailingPunctuation(string input)
         {
             return input.TrimEnd('.', '!', '?', ',', ' ');
+        }
+
+        private static string CollapseSpaces(string input)
+        {
+            return Regex.Replace(input ?? string.Empty, @"\s+", " ").Trim();
         }
     }
 }
