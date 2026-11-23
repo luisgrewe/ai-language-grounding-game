@@ -405,23 +405,24 @@ namespace GroundingGame.Flavour
             "You are Zib, a cheerful, vain alien shop assistant at Stall 7. Write in short simple English. " +
             "Only use the facts given. Never invent facts or numbers. No emojis, hashtags or stage directions.";
 
-        /// <summary>One diary sentence about one wrong delivery, written in a quiet moment after it.</summary>
+        /// <summary>One short diary beat about a wrong delivery, written in a quiet moment after it.</summary>
         public static FlavourPrompt DiaryEntry(int serial, DiaryMistake mistake, DiaryFacts facts)
         {
             return new FlavourPrompt
             {
                 key = "diary:" + serial,
                 label = "diary entry",
-                system = PlainSystem + " You are writing your private diary; it will be shown translated from alien.",
+                system = PlainSystem + " You are writing your private diary; it will be shown translated from alien. " +
+                         "Be vain and funny; joke about your mistake type, never the player.",
                 user = mistake.FactsJson(facts.shiftNumber) +
-                       "\nWrite one sentence for your diary about this mistake, in first person, at most 25 words. " +
-                       "Admit what went wrong and what you learned, a little vain but honest.",
-                temperature = 0.75f,
-                numPredict = 70,
-                maxChars = 200,
+                       "\nWrite one short diary beat about this wrong delivery, first person, at most 18 words. " +
+                       "Attitude over stats. Own the mistake type (overgeneralise / sound-alike / flashy guess / etc).",
+                temperature = 0.85f,
+                numPredict = 60,
+                maxChars = 140,
                 timeoutSeconds = 10f,
                 maxQueueSeconds = 60f,
-                validate = line => facts.Problem(line.text, 34)
+                validate = line => facts.Problem(line.text, 22)
             };
         }
 
@@ -433,34 +434,56 @@ namespace GroundingGame.Flavour
         }
 
         /// <summary>
-        /// The page's title and its closing sentences, asked for when the shift ends. The model
-        /// writes between <paramref name="fewest"/> and <paramref name="most"/> entries so the page
-        /// keeps three to four in all.
+        /// Full diary page rewrite at shift end: one vain headline plus 2–3 short bullets that callback
+        /// to real moments. Template page stays on screen if the model is late or offline.
         /// </summary>
         public static FlavourPrompt DiaryEnding(int shift, DiaryFacts facts, IList<string> soFar, int fewest, int most)
         {
-            var user = new System.Text.StringBuilder(facts.Json());
-            user.Append("\nYour diary page so far: ");
-            for (int i = 0; i < soFar.Count; i++)
+            string mood = facts.MoodKey();
+            string toneHint;
+            switch (mood)
             {
-                user.Append(i > 0 ? " " : string.Empty).Append(soFar[i]);
+                case "sulky":
+                    toneHint = "Tone: sulky — wounded pride, still convinced you were nearly right.";
+                    break;
+                case "robbed":
+                    toneHint = "Tone: \"I was robbed\" — accuracy okay-ish but your confidence was higher; the universe cheated.";
+                    break;
+                default:
+                    toneHint = "Tone: triumphant — vain, smug, lightly generous about any slip.";
+                    break;
             }
 
-            user.Append("\nWrite the title of this diary page (at most 6 words) and ")
+            var user = new System.Text.StringBuilder(facts.Json());
+            user.Append("\nDraft bullets (callback seeds, rewrite them; do not copy wording): ");
+            for (int i = 0; i < soFar.Count; i++)
+            {
+                if (i > 0)
+                {
+                    user.Append(" | ");
+                }
+
+                user.Append(soFar[i]);
+            }
+
+            user.Append("\n").Append(toneHint)
+                .Append("\nWrite the diary PAGE: a vain title (at most 6 words) matching that mood, and ")
                 .Append(fewest == most ? fewest.ToString() : fewest + " to " + most)
-                .Append(" closing sentence(s) about the whole shift, at most 25 words each. Use only these numbers.");
+                .Append(" short bullets (at most 16 words each). Callback to 1–2 real moments from \"moments\". ")
+                .Append("No raw stat echo (avoid \"I filled N orders at X%\"). Attitude only. Use only these numbers. Never tease the player.");
 
             return new FlavourPrompt
             {
                 key = "diary-end:" + shift,
                 label = "diary ending",
-                system = PlainSystem + " You are writing your private diary; it will be shown translated from alien.",
+                system = PlainSystem + " You are writing your private end-of-shift diary page; it will be shown translated from alien. " +
+                         "Comedy comes from callbacks to this shift's mistakes, bluffs, or taught words.",
                 user = user.ToString(),
                 schema = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"entries\":{\"type\":\"array\",\"minItems\":" +
                          fewest + ",\"maxItems\":" + most + ",\"items\":{\"type\":\"string\"}}},\"required\":[\"title\",\"entries\"]}",
-                temperature = 0.75f,
+                temperature = 0.9f,
                 numPredict = 160,
-                maxChars = 200,
+                maxChars = 160,
                 timeoutSeconds = 12f,
                 maxQueueSeconds = 12f,
                 background = true,
@@ -493,7 +516,7 @@ namespace GroundingGame.Flavour
                     string problem = facts.Problem(line.text, 8);
                     foreach (string entry in line.parts)
                     {
-                        problem = problem ?? facts.Problem(entry, 34);
+                        problem = problem ?? facts.Problem(entry, 20);
                     }
 
                     return problem;

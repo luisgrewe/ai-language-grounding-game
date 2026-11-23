@@ -26,6 +26,7 @@ namespace GroundingGame.UI
         private TextMeshProUGUI earningsLabel;
         private RectTransform statColumn;
         private RectTransform diaryColumn;
+        private TextMeshProUGUI diaryMood;
         private TextMeshProUGUI diaryTitle;
         private TextMeshProUGUI diaryBody;
         private TextMeshProUGUI diaryNote;
@@ -111,18 +112,22 @@ namespace GroundingGame.UI
                 UiFactory.Eyebrow(diaryColumn, "DiaryEyebrow", "zib's diary · translated", UiTheme.Violet).rectTransform,
                 new Vector2(0f, 1f),
                 new Vector2(1f, 1f),
-                new Vector2(18f, -28f),
-                new Vector2(-18f, -10f));
+                new Vector2(18f, -26f),
+                new Vector2(-18f, -8f));
 
-            diaryTitle = UiFactory.Label(diaryColumn, "DiaryTitle", string.Empty, UiTheme.SizeBody, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
-            UiFactory.Place(diaryTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -56f), new Vector2(-18f, -34f));
-            UiFactory.FitOneLine(diaryTitle, 12f);
+            diaryMood = UiFactory.Label(diaryColumn, "DiaryMood", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.TopLeft, UiTheme.Violet, FontStyles.Italic, 0f, false);
+            UiFactory.Place(diaryMood.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -44f), new Vector2(-18f, -28f));
+            UiFactory.FitOneLine(diaryMood, 8f);
 
-            diaryBody = UiFactory.Label(diaryColumn, "DiaryBody", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Normal, 0f, true);
-            UiFactory.Place(diaryBody.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 36f), new Vector2(-18f, -64f));
+            diaryTitle = UiFactory.Label(diaryColumn, "DiaryTitle", string.Empty, UiTheme.SizeHeading, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
+            UiFactory.Place(diaryTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -78f), new Vector2(-18f, -46f));
+            UiFactory.FitOneLine(diaryTitle, 14f);
+
+            diaryBody = UiFactory.Label(diaryColumn, "DiaryBody", string.Empty, UiTheme.SizeSmall, TextAlignmentOptions.TopLeft, UiTheme.Dim, FontStyles.Normal, 0f, true);
+            UiFactory.Place(diaryBody.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 36f), new Vector2(-18f, -88f));
             UiFactory.FitWrapped(diaryBody, 10f);
 
-            diaryNote = UiFactory.Label(diaryColumn, "DiaryNote", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.BottomLeft, UiTheme.Dim, FontStyles.Italic, 0f, false);
+            diaryNote = UiFactory.Label(diaryColumn, "DiaryNote", string.Empty, UiTheme.SizeTiny, TextAlignmentOptions.BottomLeft, UiTheme.Dim.Translucent(0.85f), FontStyles.Italic, 0f, false);
             UiFactory.Place(diaryNote.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(18f, 12f), new Vector2(-18f, 30f));
             UiFactory.FitOneLine(diaryNote, 8f);
 
@@ -226,16 +231,27 @@ namespace GroundingGame.UI
                 return;
             }
 
+            bool hasMood = !string.IsNullOrEmpty(page.mood);
+            diaryMood.gameObject.SetActive(hasMood);
+            diaryMood.text = hasMood ? page.mood : string.Empty;
             diaryTitle.text = page.title ?? string.Empty;
+
             var builder = new System.Text.StringBuilder();
-            for (int i = 0; i < page.entries.Count; i++)
+            int shown = 0;
+            for (int i = 0; i < page.entries.Count && shown < 3; i++)
             {
-                if (i > 0)
+                if (string.IsNullOrEmpty(page.entries[i]))
+                {
+                    continue;
+                }
+
+                if (shown > 0)
                 {
                     builder.Append("\n\n");
                 }
 
                 builder.Append("· ").Append(page.entries[i]);
+                shown++;
             }
 
             diaryBody.text = builder.ToString();
