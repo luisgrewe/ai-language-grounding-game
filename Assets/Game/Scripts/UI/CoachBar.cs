@@ -261,15 +261,15 @@ namespace GroundingGame.UI
             action = "Send \"" + word + "\"";
             detail = awaitingRetry
                 ? "Press T and retry with the corrected meaning."
-                : "Press T to choose a target, color and customer.";
+                : FeatureLesson(word)
+                    ? "Press T to choose the feature word, a colour filter, and a customer."
+                    : "Press T to choose an object, a colour, and a customer.";
         }
 
         private bool FeatureLesson(string word)
         {
-            return ctx.Stall != null
-                && ctx.Stall.CurrentShift != null
-                && ctx.Stall.CurrentShift.shiftNumber == 2
-                && (word == "red" || word == "blue" || word == "small" || word == "large");
+            return ShiftFeatures.IsFeatureShift(ctx.Stall != null ? ctx.Stall.CurrentShift : null)
+                && ShiftFeatures.IsFeatureWord(word);
         }
 
         private string FeatureAnchorName(string word)
