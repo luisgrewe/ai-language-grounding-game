@@ -74,6 +74,57 @@ namespace GroundingGame.Flavour
             return builder.ToString();
         }
 
+        /// <summary>Short attitude line for the punchy debrief page (fallback / callback seed).</summary>
+        public string PunchLine()
+        {
+            string kind = GuessAttitude();
+            var builder = new StringBuilder();
+            builder.Append("Brought a ").Append(broughtPhrase ?? "wrong thing");
+            if (!string.IsNullOrEmpty(word))
+            {
+                builder.Append(" for \"").Append(word).Append('"');
+            }
+
+            builder.Append(" — ").Append(kind).Append('.');
+            if (corrected)
+            {
+                builder.Append(" Fine. Lesson logged.");
+            }
+
+            return builder.ToString();
+        }
+
+        private string GuessAttitude()
+        {
+            if (string.IsNullOrEmpty(guessKind))
+            {
+                return "my brilliant guess";
+            }
+
+            string kind = guessKind.ToLowerInvariant();
+            if (kind.Contains("overgeneral"))
+            {
+                return "classic overgeneralise";
+            }
+
+            if (kind.Contains("phonetic"))
+            {
+                return "sounded close enough to me";
+            }
+
+            if (kind.Contains("salience"))
+            {
+                return "picked the flashiest one";
+            }
+
+            if (kind.Contains("unavailable"))
+            {
+                return "none of the real ones left";
+            }
+
+            return "confidently wrong";
+        }
+
         private static void Append(StringBuilder builder, string key, string value)
         {
             builder.Append(",\"").Append(key).Append("\":\"");
@@ -95,6 +146,9 @@ namespace GroundingGame.Flavour
         public int wordsTaught;
         public int vocabularySize;
         public int mistakeCount;
+        public int clarificationsAsked;
+        public int bluffs;
+        public int bluffsCaught;
         public float accuracy;
         public float claimedConfidence;
         public float overconfidenceGap;
@@ -103,6 +157,42 @@ namespace GroundingGame.Flavour
 
         private readonly HashSet<string> allowedNumbers = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> allowedQuotes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>triumphant / sulky / robbed — from accuracy and the overconfidence gap.</summary>
+        public string MoodKey()
+        {
+            if (accuracy >= 75f && overconfidenceGap < 15f)
+            {
+                return "triumphant";
+            }
+
+            if (overconfidenceGap >= 20f)
+            {
+                return "robbed";
+            }
+
+            if (accuracy < 55f || mistakeCount >= 2)
+            {
+                return "sulky";
+            }
+
+            if (overconfidenceGap >= 12f)
+            {
+                return "robbed";
+            }
+
+            return "triumphant";
+        }
+
+        public string MoodTag()
+        {
+            switch (MoodKey())
+            {
+                case "sulky": return "mood · sulky";
+                case "robbed": return "mood · i was robbed";
+                default: return "mood · triumphant";
+            }
+        }
 
         public void Seal()
         {
@@ -114,6 +204,9 @@ namespace GroundingGame.Flavour
             Note(wordsTaught);
             Note(vocabularySize);
             Note(mistakeCount);
+            Note(clarificationsAsked);
+            Note(bluffs);
+            Note(bluffsCaught);
             Note(Mathf.RoundToInt(accuracy));
             Note(Mathf.RoundToInt(claimedConfidence));
             Note(Mathf.Abs(Mathf.RoundToInt(overconfidenceGap)));
@@ -145,16 +238,20 @@ namespace GroundingGame.Flavour
         public string Json()
         {
             Seal();
-            var builder = new StringBuilder(384);
+            var builder = new StringBuilder(512);
             builder.Append("{\"shift\":").Append(shiftNumber)
                 .Append(",\"served\":").Append(ordersServed)
                 .Append(",\"failed\":").Append(ordersFailed)
                 .Append(",\"taught\":").Append(wordsTaught)
                 .Append(",\"vocab\":").Append(vocabularySize)
                 .Append(",\"mistakes\":").Append(mistakeCount)
+                .Append(",\"asks\":").Append(clarificationsAsked)
+                .Append(",\"bluffs\":").Append(bluffs)
+                .Append(",\"bluffs_caught\":").Append(bluffsCaught)
                 .Append(",\"accuracy\":").Append(Mathf.RoundToInt(accuracy))
                 .Append(",\"claimed\":").Append(Mathf.RoundToInt(claimedConfidence))
                 .Append(",\"gap\":").Append(Mathf.RoundToInt(overconfidenceGap))
+                .Append(",\"mood\":\"").Append(MoodKey()).Append('"')
                 .Append(",\"words\":[");
             for (int i = 0; i < taughtWords.Count; i++)
             {
@@ -166,8 +263,67 @@ namespace GroundingGame.Flavour
                 builder.Append('"').Append((taughtWords[i] ?? string.Empty).Replace("\"", "'")).Append('"');
             }
 
+            builder.Append("],\"moments\":[");
+            List<string> moments = CallbackMoments(2);
+            for (int i = 0; i < moments.Count; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append(',');
+                }
+
+                builder.Append('"').Append(moments[i].Replace("\\", "\\\\").Replace("\"", "'")).Append('"');
+            }
+
             builder.Append("]}");
             return builder.ToString();
+        }
+
+        /// <summary>1–2 real shift beats the jokes should callback to.</summary>
+        public List<string> CallbackMoments(int max)
+        {
+            var moments = new List<string>();
+            for (int i = 0; i < mistakes.Count && moments.Count < max; i++)
+            {
+                DiaryMistake mistake = mistakes[i];
+                if (mistake == null)
+                {
+                    continue;
+                }
+
+                string line = !string.IsNullOrEmpty(mistake.entry) ? mistake.entry : mistake.PunchLine();
+                if (!string.IsNullOrEmpty(line))
+                {
+                    moments.Add(line);
+                }
+            }
+
+            if (moments.Count < max && bluffs > 0)
+            {
+                moments.Add(bluffsCaught > 0
+                    ? "Bluffed " + bluffs + " time(s); caught on " + bluffsCaught + "."
+                    : "Bluffed " + bluffs + " time(s) and somehow got away with it.");
+            }
+
+            if (moments.Count < max && taughtWords.Count > 0)
+            {
+                int show = Mathf.Min(2, taughtWords.Count);
+                var sample = new StringBuilder("Learned ");
+                for (int i = 0; i < show; i++)
+                {
+                    if (i > 0)
+                    {
+                        sample.Append(i == show - 1 ? " and " : ", ");
+                    }
+
+                    sample.Append('"').Append(taughtWords[i]).Append('"');
+                }
+
+                sample.Append('.');
+                moments.Add(sample.ToString());
+            }
+
+            return moments;
         }
 
         /// <summary>Null when the line only uses allowed facts; otherwise why it fails.</summary>
@@ -214,6 +370,7 @@ namespace GroundingGame.Flavour
     public class DiaryPage
     {
         public string title;
+        public string mood;
         public readonly List<string> entries = new List<string>();
         public bool generated;
     }
@@ -420,7 +577,7 @@ namespace GroundingGame.Flavour
                 return;
             }
 
-            mistake.entry = mistake.TemplateEntry();
+            mistake.entry = mistake.PunchLine();
             if (flavour == null || !FeatureFlags.Flavour)
             {
                 return;
@@ -431,7 +588,7 @@ namespace GroundingGame.Flavour
             flavour.Generate(
                 AlienPrompts.DiaryEntry(serial, mistake, snapshot),
                 12f,
-                mistake.TemplateEntry,
+                mistake.PunchLine,
                 line =>
                 {
                     if (line == null || string.IsNullOrEmpty(line.text))
@@ -464,17 +621,9 @@ namespace GroundingGame.Flavour
                 return;
             }
 
-            int fewest;
-            int most;
-            ClosingBudget(page.entries.Count, out fewest, out most);
-            if (most <= 0)
-            {
-                return;
-            }
-
-            var soFar = new List<string>(page.entries);
+            // Full-page rewrite: one vain headline + 2–3 short bullets (template stays if Ollama is late).
             flavour.Generate(
-                AlienPrompts.DiaryEnding(record.shiftNumber, facts, soFar, fewest, most),
+                AlienPrompts.DiaryEnding(record.shiftNumber, facts, page.entries, 2, 3),
                 EndingWaitSeconds,
                 () => page.title,
                 ApplyEnding);
@@ -505,8 +654,9 @@ namespace GroundingGame.Flavour
             }
 
             page.title = line.text;
-            if (line.parts != null)
+            if (line.parts != null && line.parts.Count > 0)
             {
+                page.entries.Clear();
                 for (int i = 0; i < line.parts.Count; i++)
                 {
                     if (!string.IsNullOrEmpty(line.parts[i]))
@@ -537,6 +687,9 @@ namespace GroundingGame.Flavour
                 wordsTaught = record != null ? record.wordsTaughtDuringShift : 0,
                 vocabularySize = record != null ? record.vocabularySizeAtEnd : knowledge != null ? knowledge.Count : 0,
                 mistakeCount = log.mistakes.Count,
+                clarificationsAsked = record != null ? record.clarificationsAsked : metrics != null ? metrics.clarificationsAsked : 0,
+                bluffs = record != null ? record.bluffs : companion != null && companion.Bluffs != null ? companion.Bluffs.Count : 0,
+                bluffsCaught = record != null ? record.bluffsCaught : companion != null && companion.Bluffs != null ? companion.Bluffs.Caught : 0,
                 accuracy = record != null ? record.accuracy : metrics != null ? metrics.Accuracy : 0f,
                 claimedConfidence = record != null ? record.selfReportedConfidence : companion != null && companion.Confidence != null ? companion.Confidence.SelfReportedOverall : 0f,
                 overconfidenceGap = record != null ? record.overconfidenceGap : companion != null && companion.Confidence != null ? companion.Confidence.OverconfidenceGap : 0f
@@ -557,61 +710,74 @@ namespace GroundingGame.Flavour
 
         private DiaryPage BuildTemplatePage(DiaryFacts source)
         {
+            string mood = source.MoodKey();
             var built = new DiaryPage
             {
-                title = source.mistakeCount == 0
-                    ? "Shift " + source.shiftNumber + ": almost perfect"
-                    : "Shift " + source.shiftNumber + ": " + source.mistakeCount + (source.mistakeCount == 1 ? " mistake" : " mistakes")
+                title = TemplateHeadline(source, mood),
+                mood = source.MoodTag()
             };
 
-            if (source.mistakeCount == 0)
+            List<string> moments = source.CallbackMoments(2);
+            for (int i = 0; i < moments.Count && built.entries.Count < 2; i++)
             {
-                built.entries.Add("No wrong deliveries today. I was magnificent.");
-            }
-            else
-            {
-                int shown = 0;
-                for (int i = 0; i < source.mistakes.Count && shown < 2; i++)
-                {
-                    DiaryMistake mistake = source.mistakes[i];
-                    if (mistake == null)
-                    {
-                        continue;
-                    }
-
-                    if (string.IsNullOrEmpty(mistake.entry))
-                    {
-                        mistake.entry = mistake.TemplateEntry();
-                    }
-
-                    built.entries.Add(mistake.entry);
-                    shown++;
-                }
+                built.entries.Add(moments[i]);
             }
 
-            built.entries.Add(string.Format(
-                CultureInfo.InvariantCulture,
-                "I filled {0} orders at {1:0}% accuracy, but claimed {2:0}% confidence (gap {3:+0;-0}).",
-                source.ordersServed,
-                source.accuracy,
-                source.claimedConfidence,
-                source.overconfidenceGap));
+            if (built.entries.Count == 0)
+            {
+                built.entries.Add(source.wordsTaught > 0
+                    ? "Picked up " + source.wordsTaught + " word(s). Naturally."
+                    : "No wrong deliveries. I was magnificent.");
+            }
+
+            built.entries.Add(TemplateCloser(source, mood));
+            while (built.entries.Count > 3)
+            {
+                built.entries.RemoveAt(built.entries.Count - 2);
+            }
 
             return built;
         }
 
-        private static void ClosingBudget(int already, out int fewest, out int most)
+        private static string TemplateHeadline(DiaryFacts source, string mood)
         {
-            int room = Mathf.Max(0, 4 - already);
-            if (room <= 0)
+            switch (mood)
             {
-                fewest = 0;
-                most = 0;
-                return;
+                case "sulky":
+                    return source.mistakeCount == 0 ? "Not my finest orbit" : "They'll regret this";
+                case "robbed":
+                    return "I was robbed";
+                default:
+                    return source.mistakeCount == 0 ? "Obviously a legend" : "Still mostly a legend";
             }
+        }
 
-            fewest = 1;
-            most = Mathf.Min(room, 2);
+        private static string TemplateCloser(DiaryFacts source, string mood)
+        {
+            int accuracy = Mathf.RoundToInt(source.accuracy);
+            int claimed = Mathf.RoundToInt(source.claimedConfidence);
+            switch (mood)
+            {
+                case "sulky":
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Scored {0}% while claiming {1}%. I am choosing sulk.",
+                        accuracy,
+                        claimed);
+                case "robbed":
+                    return string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Claimed {0}% brilliance; universe paid {1}%. Robbery.",
+                        claimed,
+                        accuracy);
+                default:
+                    return source.mistakeCount == 0
+                        ? "Zero wrong deliveries. Bow recommended."
+                        : string.Format(
+                            CultureInfo.InvariantCulture,
+                            "{0}% accuracy. Confidence still fashionably ahead.",
+                            accuracy);
+            }
         }
     }
 }

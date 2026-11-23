@@ -72,6 +72,54 @@ namespace GroundingGame.EditorTests
         }
 
         [Test]
+        public void PunchLineIsShortAndQuotesWord()
+        {
+            DiaryMistake mistake = Sample().mistakes[0];
+            string line = mistake.PunchLine();
+            StringAssert.Contains("wib", line);
+            StringAssert.Contains("overgeneral", line.ToLowerInvariant());
+            Assert.IsNull(Sample().Problem(line, 22));
+        }
+
+        [Test]
+        public void MoodIsRobbedWhenGapIsLarge()
+        {
+            DiaryFacts facts = Sample();
+            Assert.AreEqual("robbed", facts.MoodKey());
+            StringAssert.Contains("robbed", facts.MoodTag());
+        }
+
+        [Test]
+        public void MoodIsTriumphantWhenAccurateAndHonest()
+        {
+            DiaryFacts facts = Sample();
+            facts.accuracy = 90f;
+            facts.claimedConfidence = 92f;
+            facts.overconfidenceGap = 2f;
+            facts.mistakeCount = 0;
+            Assert.AreEqual("triumphant", facts.MoodKey());
+        }
+
+        [Test]
+        public void MoodIsSulkyWhenAccuracyIsLow()
+        {
+            DiaryFacts facts = Sample();
+            facts.accuracy = 40f;
+            facts.claimedConfidence = 45f;
+            facts.overconfidenceGap = 5f;
+            Assert.AreEqual("sulky", facts.MoodKey());
+        }
+
+        [Test]
+        public void FactsJsonIncludesMoodAndMoments()
+        {
+            string json = Sample().Json();
+            StringAssert.Contains("\"mood\":\"robbed\"", json);
+            StringAssert.Contains("\"moments\":[", json);
+            StringAssert.Contains("wib", json);
+        }
+
+        [Test]
         public void FactsJsonIncludesShiftAndWord()
         {
             string json = Sample().mistakes[0].FactsJson(2);

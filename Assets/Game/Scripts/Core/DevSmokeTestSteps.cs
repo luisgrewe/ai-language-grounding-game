@@ -173,8 +173,8 @@ namespace GroundingGame.Core
                 corrected = true
             };
             diary.Log.mistakes.Add(mistake);
-            stub.ByLabel["diary entry"] = "{\"line\":\"I fetched the large red ball for \\\"" + TestWord + "\\\" and they corrected me.\"}";
-            stub.ByLabel["diary ending"] = "{\"title\":\"Shift notes\",\"entries\":[\"I claimed more than I earned.\"]}";
+            stub.ByLabel["diary entry"] = "{\"line\":\"Brought a large red ball for \\\"" + TestWord + "\\\" — classic overgeneralise.\"}";
+            stub.ByLabel["diary ending"] = "{\"title\":\"I was robbed\",\"entries\":[\"Brought a large red ball for \\\"" + TestWord + "\\\" — rude.\",\"Claimed 90% brilliance; universe paid 75%.\"]}";
 
             var record = new ShiftRecord
             {
@@ -189,7 +189,8 @@ namespace GroundingGame.Core
             };
             diary.FinalizeShift(record);
             Check("the diary counts mistakes on the shift record", record.mistakes == 1);
-            Check("the diary page is ready from the template at once", diary.HasPage && diary.Page.entries.Count >= 2);
+            Check("the diary page is ready from the template at once", diary.HasPage && diary.Page.entries.Count >= 2 && diary.Page.entries.Count <= 3);
+            Check("the diary template carries a mood tag", !string.IsNullOrEmpty(diary.Page.mood));
 
             float deadline = Time.realtimeSinceStartup + 3f;
             while (!diary.Page.generated && Time.realtimeSinceStartup < deadline)
