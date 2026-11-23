@@ -551,13 +551,13 @@ namespace GroundingGame.Core
 
         private string FeatureAnchorName(string word)
         {
-            Customer waiting = stall != null ? stall.FindWaiting() : null;
-            if (waiting == null || waiting.Order == null || waiting.Order.requestedWord != word)
+            Customer present = stall != null ? stall.FindPresent() : null;
+            if (present == null || present.Order == null || present.Order.requestedWord != word)
             {
                 return null;
             }
 
-            string[] ids = waiting.Order.acceptableObjectIds;
+            string[] ids = present.Order.acceptableObjectIds;
             if (ids == null || ids.Length == 0)
             {
                 return null;
@@ -570,8 +570,10 @@ namespace GroundingGame.Core
         private void OnWordTaught(TeachReport report)
         {
             string word = report != null && report.entry != null ? report.entry.Word : null;
-            bool waiting = stall != null && stall.FindWaiting() != null;
-            instruct.NoteTeachPrefill(word, waiting);
+            // Want-board presence (arriving or waiting), not only Phase.Waiting — otherwise teach
+            // while they walk up never arms the T noun prefill.
+            bool present = stall != null && stall.FindPresent() != null;
+            instruct.NoteTeachPrefill(word, present);
         }
 
         private void OpenInstructPrompt()
@@ -585,7 +587,7 @@ namespace GroundingGame.Core
                 return;
             }
 
-            // Prefer a just-taught noun (customer was already waiting) over the unknown-order hint.
+            // Prefer a just-taught noun (customer was already present) over the unknown-order hint.
             string prefill = instruct.PendingPrefillWord;
             OpenStructuredPrompt(new ActionProposal
             {
@@ -631,16 +633,16 @@ namespace GroundingGame.Core
 
             var recipients = new List<string> { "ANY" };
             var slots = new List<int> { 0 };
-            int waitingCount = 0;
-            int firstWaitingSlot = 0;
+            int presentCount = 0;
+            int firstPresentSlot = 0;
             for (int slot = 1; slot <= stall.RecipientSlotCount; slot++)
             {
-                if (stall.WaitingInSlot(slot) == null) continue;
+                if (stall.PresentInSlot(slot) == null) continue;
 
-                waitingCount++;
-                if (firstWaitingSlot == 0)
+                presentCount++;
+                if (firstPresentSlot == 0)
                 {
-                    firstWaitingSlot = slot;
+                    firstPresentSlot = slot;
                 }
 
                 recipients.Add("Customer " + slot);
@@ -660,10 +662,10 @@ namespace GroundingGame.Core
             int targetIndex = typed && draft.anyTarget ? 0 : targets.IndexOf(parsedTarget);
             int colorIndex = colors.FindIndex(color =>
                 string.Equals(color, draft.color, System.StringComparison.OrdinalIgnoreCase));
-            bool heardWaitingSlot = typed && draft.recipientSlot != 0 && stall.WaitingInSlot(draft.recipientSlot) != null;
-            int defaultRecipientSlot = heardWaitingSlot
+            bool heardPresentSlot = typed && draft.recipientSlot != 0 && stall.PresentInSlot(draft.recipientSlot) != null;
+            int defaultRecipientSlot = heardPresentSlot
                 ? draft.recipientSlot
-                : waitingCount == 1 ? firstWaitingSlot : draft.recipientSlot;
+                : presentCount == 1 ? firstPresentSlot : draft.recipientSlot;
             int slotIndex = slots.IndexOf(defaultRecipientSlot);
             int[] indices = { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) };
             int[] prefilled = (int[])indices.Clone();
@@ -722,7 +724,7 @@ namespace GroundingGame.Core
             string customer = heard.recipientSlot == 0 ? "ANY customer" : "Customer " + heard.recipientSlot;
             string line = "It heard: " + target + "  ·  " + color + "  ·  " + customer + ". ENTER sends, 1–3 adjusts.";
 
-            if (heard.recipientSlot != 0 && stall.WaitingInSlot(heard.recipientSlot) == null)
+            if (heard.recipientSlot != 0 && stall.PresentInSlot(heard.recipientSlot) == null)
             {
                 line += " Customer " + heard.recipientSlot + " is not waiting.";
             }
@@ -774,13 +776,13 @@ namespace GroundingGame.Core
                 return null;
             }
 
-            Customer waiting = stall.FindWaiting();
-            if (waiting == null || waiting.Order == null)
+            Customer present = stall.FindPresent();
+            if (present == null || present.Order == null)
             {
                 return null;
             }
 
-            return ctx.Knowledge.Knows(waiting.Order.requestedWord) ? null : waiting.Order.requestedWord;
+            return ctx.Knowledge.Knows(present.Order.requestedWord) ? null : present.Order.requestedWord;
         }
 
         private void OnShiftStarted(ShiftDefinition shift)

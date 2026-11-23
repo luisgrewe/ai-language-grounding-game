@@ -60,7 +60,8 @@ namespace GroundingGame.Teaching
 
         /// <summary>
         /// One-shot noun for the next T selector after a successful teach while a customer was
-        /// already waiting. Cleared on confirm, cancel, or a later teach with nobody at the counter.
+        /// already present (arriving or waiting). Cleared on confirm, cancel, or a later teach
+        /// with nobody at the counter.
         /// </summary>
         public string PendingPrefillWord { get; private set; }
 
@@ -75,11 +76,12 @@ namespace GroundingGame.Teaching
 
         /// <summary>
         /// Remembers a just-taught word for the next order only when a customer was present at teach
-        /// time. Teaching with an empty counter clears any leftover prefill so it cannot stick.
+        /// time (want-board visible: arriving or waiting). Teaching with an empty counter clears any
+        /// leftover prefill so it cannot stick.
         /// </summary>
-        public void NoteTeachPrefill(string word, bool customerAlreadyWaiting)
+        public void NoteTeachPrefill(string word, bool customerAlreadyPresent)
         {
-            if (customerAlreadyWaiting && !string.IsNullOrEmpty(word))
+            if (customerAlreadyPresent && !string.IsNullOrEmpty(word))
             {
                 PendingPrefillWord = word;
                 return;
@@ -124,7 +126,7 @@ namespace GroundingGame.Teaching
         {
             AbortInFlight();
 
-            if (Stall == null || Stall.FindWaiting() == null)
+            if (Stall == null || Stall.FindPresent() == null)
             {
                 if (companion != null)
                 {
@@ -253,7 +255,7 @@ namespace GroundingGame.Teaching
                 metrics.RecordInterpretation(proposal.failureReason, proposal.interpretSeconds);
             }
 
-            if (InputGate.PanelOpen || Stall == null || Stall.FindWaiting() == null)
+            if (InputGate.PanelOpen || Stall == null || Stall.FindPresent() == null)
             {
                 PendingHeard = proposal;
                 if (companion != null)
@@ -295,7 +297,7 @@ namespace GroundingGame.Teaching
             {
                 if (proposal.recipientSlot != 0)
                 {
-                    recipient = Stall.WaitingInSlot(proposal.recipientSlot);
+                    recipient = Stall.PresentInSlot(proposal.recipientSlot);
                     if (recipient == null)
                     {
                         Reject("Nobody is waiting in that slot. Choose another recipient.");
@@ -304,17 +306,17 @@ namespace GroundingGame.Teaching
                 }
                 else
                 {
-                    recipient = Stall.FindWaiting();
-                    int waitingCount = 0;
+                    recipient = Stall.FindPresent();
+                    int presentCount = 0;
                     for (int slot = 1; slot <= Stall.RecipientSlotCount; slot++)
                     {
-                        if (Stall.WaitingInSlot(slot) != null)
+                        if (Stall.PresentInSlot(slot) != null)
                         {
-                            waitingCount++;
+                            presentCount++;
                         }
                     }
 
-                    if (waitingCount > 1)
+                    if (presentCount > 1)
                     {
                         proposal.recipientAssumption = "You didn't say who. I'll serve the customer closest to leaving.";
                     }
