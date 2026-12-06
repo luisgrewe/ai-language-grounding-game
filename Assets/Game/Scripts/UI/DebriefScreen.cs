@@ -255,7 +255,9 @@ namespace GroundingGame.UI
             }
 
             diaryBody.text = builder.ToString();
-            diaryNote.text = page.generated ? "written during the shift" : "template page · model was late or offline";
+            diaryNote.text = page.generating
+                ? "Zib is still writing..."
+                : page.generated ? "model-written · checked against shift facts" : "template fallback";
         }
 
         private void AddStat(string label, string value, Color valueColor)

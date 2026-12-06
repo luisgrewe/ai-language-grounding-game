@@ -29,6 +29,18 @@ namespace GroundingGame.EditorTests
         }
 
         [Test]
+        public void FeatureWordsMapToTheirColorOrSizeAxis()
+        {
+            GeneralizationAxis axis;
+
+            Assert.IsTrue(ShiftFeatures.TryGetAxis("BLUE", out axis));
+            Assert.AreEqual(GeneralizationAxis.Color, axis);
+            Assert.IsTrue(ShiftFeatures.TryGetAxis("large", out axis));
+            Assert.AreEqual(GeneralizationAxis.Size, axis);
+            Assert.IsFalse(ShiftFeatures.TryGetAxis("lamp", out axis));
+        }
+
+        [Test]
         public void FeatureConceptUsesSetOrColourSizeAxisOnFeatureShift()
         {
             var sizeEntry = Entry("blorp", GeneralizationAxis.Size);

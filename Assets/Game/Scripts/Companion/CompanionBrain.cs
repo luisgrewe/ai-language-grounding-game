@@ -826,8 +826,25 @@ namespace GroundingGame.Companion
             });
         }
 
-        private static string CannedTeachLine(string word, TeachOutcome outcome)
+        private string CannedTeachLine(string word, TeachOutcome outcome)
         {
+            GeneralizationAxis featureAxis = GeneralizationAxis.Exact;
+            if (CurrentShift == 2 && ShiftFeatures.TryGetAxis(word, out featureAxis))
+            {
+                string dimension = featureAxis == GeneralizationAxis.Color ? "color" : "size";
+                if (outcome == TeachOutcome.AlreadyKnown)
+                {
+                    return "Right: \"" + word + "\" describes this object's " + dimension + ". I knew that, obviously.";
+                }
+
+                if (outcome == TeachOutcome.HypothesisNarrowed)
+                {
+                    return "\"" + word + "\" describes this object's " + dimension + ". Much less confusing.";
+                }
+
+                return "Got it: \"" + word + "\" describes this object's " + dimension + ". Brilliant, I know.";
+            }
+
             switch (outcome)
             {
                 case TeachOutcome.HypothesisNarrowed:
@@ -851,6 +868,14 @@ namespace GroundingGame.Companion
             ConceptHypothesis belief = entry != null ? entry.hypothesis : null;
             if (belief != null)
             {
+                GeneralizationAxis featureAxis = GeneralizationAxis.Exact;
+                bool featureWord = CurrentShift == 2 && ShiftFeatures.TryGetAxis(word, out featureAxis);
+                if (featureWord)
+                {
+                    builder.Append("- This is a feature word, not the object's name; it describes the object's ")
+                        .Append(featureAxis == GeneralizationAxis.Color ? "color" : "size").Append(".\n");
+                }
+
                 builder.Append("- You now think \"").Append(word).Append("\" means ");
                 if (belief.axis == GeneralizationAxis.Exact || belief.anchorDescriptor == null)
                 {

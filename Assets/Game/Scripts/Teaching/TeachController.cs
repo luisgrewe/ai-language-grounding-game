@@ -141,6 +141,12 @@ namespace GroundingGame.Teaching
                 return;
             }
 
+            // Let the game stage the belief before the alien drafts its spoken reaction.
+            if (Taught != null)
+            {
+                Taught(report);
+            }
+
             if (companion != null)
             {
                 if (companion.Mischief != null)
@@ -154,11 +160,6 @@ namespace GroundingGame.Teaching
                 {
                     companion.Hint("It learned \"" + normalized + "\" for fetching, but will not use it in anything it says.");
                 }
-            }
-
-            if (Taught != null)
-            {
-                Taught(report);
             }
         }
 

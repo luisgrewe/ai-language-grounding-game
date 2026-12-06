@@ -18,21 +18,26 @@ namespace GroundingGame.Stall
 
         public static bool IsFeatureWord(string word)
         {
-            string key = ConceptMatcher.Normalize(word);
-            if (string.IsNullOrEmpty(key))
-            {
-                return false;
-            }
+            GeneralizationAxis axis;
+            return TryGetAxis(word, out axis);
+        }
 
-            for (int i = 0; i < Words.Length; i++)
+        public static bool TryGetAxis(string word, out GeneralizationAxis axis)
+        {
+            switch (ConceptMatcher.Normalize(word))
             {
-                if (key == Words[i])
-                {
+                case "red":
+                case "blue":
+                    axis = GeneralizationAxis.Color;
                     return true;
-                }
+                case "small":
+                case "large":
+                    axis = GeneralizationAxis.Size;
+                    return true;
+                default:
+                    axis = GeneralizationAxis.Exact;
+                    return false;
             }
-
-            return false;
         }
 
         /// <summary>

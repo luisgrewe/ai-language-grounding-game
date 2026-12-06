@@ -1,5 +1,10 @@
+using System.Collections.Generic;
 using GroundingGame.Flavour;
+using GroundingGame.Knowledge;
+using GroundingGame.Persistence;
+using GroundingGame.World;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace GroundingGame.EditorTests
 {
@@ -125,6 +130,59 @@ namespace GroundingGame.EditorTests
             string json = Sample().mistakes[0].FactsJson(2);
             StringAssert.Contains("\"shift\":2", json);
             StringAssert.Contains("\"word\":\"wib\"", json);
+        }
+
+        [Test]
+        public void DiaryPageUsesOnlyWordsTaughtThisShiftAndHasThreeFallbackEntries()
+        {
+            var knowledge = new KnowledgeBase(1);
+            var descriptor = new ObjectDescriptor(ColorTag.Blue, ShapeTag.Cube, SizeTag.Medium, CategoryTag.None, 0.5f);
+            knowledge.Teach("oldword", "old-item", descriptor);
+
+            var host = new GameObject("ShiftDiaryTests");
+            try
+            {
+                ShiftDiary diary = host.AddComponent<ShiftDiary>();
+                diary.Initialize(null, null, null, knowledge, null, null);
+                knowledge.Teach("newword", "new-item", descriptor);
+                diary.FinalizeShift(new ShiftRecord
+                {
+                    shiftNumber = 2,
+                    wordsTaughtDuringShift = 1,
+                    vocabularySizeAtEnd = 2,
+                    accuracy = 100f
+                });
+
+                string body = string.Join(" ", diary.Page.entries);
+                StringAssert.Contains("newword", body);
+                StringAssert.DoesNotContain("oldword", body);
+                Assert.AreEqual(3, diary.Page.entries.Count);
+            }
+            finally
+            {
+                Object.DestroyImmediate(host);
+            }
+        }
+
+        [Test]
+        public void DiaryEndingRequiresThreeBulletsWithRoomForJokes()
+        {
+            DiaryFacts facts = Sample();
+            FlavourPrompt prompt = AlienPrompts.DiaryEnding(2, facts, facts.CallbackMoments(2), 3, 3);
+            var draft = new FlavourLine
+            {
+                text = "My Stately Triumph",
+                parts = new List<string>
+                {
+                    "One correction has been filed under applause.",
+                    "My vocabulary has expanded; the galaxy may catch up.",
+                    "I accept medals, portraits, and tasteful statues."
+                }
+            };
+
+            Assert.IsNull(prompt.validate(draft));
+            draft.parts.RemoveAt(2);
+            Assert.AreEqual("wrong number of entries", prompt.validate(draft));
         }
     }
 }

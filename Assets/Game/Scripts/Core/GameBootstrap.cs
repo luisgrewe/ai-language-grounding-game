@@ -278,6 +278,10 @@ namespace GroundingGame.Core
         private void OnDestroy()
         {
             FeatureFlags.Changed -= ConnectFlavourIfNeeded;
+            if (verdict != null)
+            {
+                verdict.CorrectionApplied -= OnFeatureCorrectionApplied;
+            }
         }
 
         private void OnLlmStatusChanged(LlmStatus status)
@@ -300,6 +304,7 @@ namespace GroundingGame.Core
 
             teach.TeachPromptRequested += OpenTeachPrompt;
             teach.Taught += OnWordTaught;
+            verdict.CorrectionApplied += OnFeatureCorrectionApplied;
             instruct.InstructPromptRequested += OpenInstructPrompt;
             instruct.FreeTextInterpreted += OpenStructuredPrompt;
 
@@ -477,11 +482,13 @@ namespace GroundingGame.Core
         private void OpenTeachPrompt(InteractableObject target)
         {
             string required = WaitingWord();
+            string featureWord = FeatureWordForPrompt(required);
+            bool featureLesson = !string.IsNullOrEmpty(featureWord);
             teachPrompt.Open(
-                "teach a word",
-                "What is this called?",
-                BuildTeachSubtitle(target, required),
-                string.IsNullOrEmpty(required) ? "type a word..." : required,
+                featureLesson ? "teach a feature" : "teach a word",
+                featureLesson ? "What feature is this?" : "What is this called?",
+                BuildTeachSubtitle(target, required, featureWord),
+                !string.IsNullOrEmpty(required) ? required : featureLesson ? featureWord : "type a word...",
                 UiTheme.Cyan,
                 teach.SubmitWord,
                 teach.CancelPrompt);
@@ -491,7 +498,7 @@ namespace GroundingGame.Core
         /// Explains the stakes of the gesture: naming something new, or offering a second example
         /// of a word the alien has already over-generalised.
         /// </summary>
-        private string BuildTeachSubtitle(InteractableObject target, string required)
+        private string BuildTeachSubtitle(InteractableObject target, string required, string featureWord)
         {
             string lead = string.IsNullOrEmpty(required)
                 ? string.Empty
@@ -502,13 +509,13 @@ namespace GroundingGame.Core
                 return lead;
             }
 
-            if (IsFeatureOrder(required))
+            if (!string.IsNullOrEmpty(featureWord))
             {
-                string anchor = FeatureAnchorName(required);
+                string anchor = FeatureAnchorName(featureWord);
                 if (!string.IsNullOrEmpty(anchor))
                 {
                     return lead + "This is a feature lesson. Use the " + anchor +
-                        " on the shelf as your example. Point at it to teach what \"" + required + "\" means.";
+                        " on the shelf as your example. Point at it to teach what \"" + featureWord + "\" means.";
                 }
             }
 
@@ -548,6 +555,18 @@ namespace GroundingGame.Core
                 && ShiftFeatures.IsFeatureWord(word);
         }
 
+        private string FeatureWordForPrompt(string required)
+        {
+            return IsFeatureOrder(required) ? required : CurrentFeatureOrderWord();
+        }
+
+        private string CurrentFeatureOrderWord()
+        {
+            Customer present = stall != null ? stall.FindPresent() : null;
+            string word = present != null && present.Order != null ? present.Order.requestedWord : null;
+            return IsFeatureOrder(word) ? word : null;
+        }
+
         private string FeatureAnchorName(string word)
         {
             Customer present = stall != null ? stall.FindPresent() : null;
@@ -568,11 +587,32 @@ namespace GroundingGame.Core
 
         private void OnWordTaught(TeachReport report)
         {
+            StageFeatureBelief(report);
             string word = report != null && report.entry != null ? report.entry.Word : null;
             // Want-board presence (arriving or waiting), not only Phase.Waiting — otherwise teach
             // while they walk up never arms the T word prefill.
             bool present = stall != null && stall.FindPresent() != null;
             instruct.NoteTeachPrefill(word, present);
+        }
+
+        private void OnFeatureCorrectionApplied(TeachReport report)
+        {
+            StageFeatureBelief(report);
+        }
+
+        private void StageFeatureBelief(TeachReport report)
+        {
+            if (report == null || report.entry == null || ctx == null || ctx.Knowledge == null ||
+                !ShiftFeatures.IsFeatureShift(stall != null ? stall.CurrentShift : null))
+            {
+                return;
+            }
+
+            GeneralizationAxis axis;
+            if (ShiftFeatures.TryGetAxis(report.entry.Word, out axis))
+            {
+                ctx.Knowledge.StageBelief(report.entry.Word, axis, true);
+            }
         }
 
         private void OpenInstructPrompt()

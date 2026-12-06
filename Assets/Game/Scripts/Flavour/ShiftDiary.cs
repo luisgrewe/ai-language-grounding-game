@@ -373,6 +373,7 @@ namespace GroundingGame.Flavour
         public string mood;
         public readonly List<string> entries = new List<string>();
         public bool generated;
+        public bool generating;
     }
 
     /// <summary>Incremental record of the shift's mistakes; the diary reads from this.</summary>
@@ -393,7 +394,7 @@ namespace GroundingGame.Flavour
     /// </summary>
     public class ShiftDiary : MonoBehaviour
     {
-        public const float EndingWaitSeconds = 10f;
+        public const float EndingWaitSeconds = 26f;
 
         private StallController stall;
         private VerdictController verdict;
@@ -403,6 +404,7 @@ namespace GroundingGame.Flavour
         private SessionMetrics metrics;
 
         private readonly ShiftLog log = new ShiftLog();
+        private readonly List<string> taughtWordsThisShift = new List<string>();
         private DiaryMistake pending;
         private int entrySerial;
         private DiaryPage page;
@@ -454,6 +456,11 @@ namespace GroundingGame.Flavour
                 verdict.CorrectionApplied += OnCorrectionApplied;
                 verdict.CorrectionDismissed += OnCorrectionDismissed;
             }
+
+            if (knowledge != null)
+            {
+                knowledge.WordTaught += OnWordTaught;
+            }
         }
 
         private void Unhook()
@@ -469,16 +476,30 @@ namespace GroundingGame.Flavour
                 verdict.CorrectionApplied -= OnCorrectionApplied;
                 verdict.CorrectionDismissed -= OnCorrectionDismissed;
             }
+
+            if (knowledge != null)
+            {
+                knowledge.WordTaught -= OnWordTaught;
+            }
         }
 
         private void OnShiftStarted(ShiftDefinition shift)
         {
             log.Clear();
+            taughtWordsThisShift.Clear();
             pending = null;
             entrySerial = 0;
             page = null;
             facts = null;
             onEndingReady = null;
+        }
+
+        private void OnWordTaught(VocabularyEntry entry)
+        {
+            if (entry != null && !string.IsNullOrEmpty(entry.Word) && !taughtWordsThisShift.Contains(entry.Word))
+            {
+                taughtWordsThisShift.Add(entry.Word);
+            }
         }
 
         private void OnDeliveryJudged(DeliveryAttempt attempt, Customer customer, bool correct, ConsequenceEvent consequence)
@@ -621,9 +642,9 @@ namespace GroundingGame.Flavour
                 return;
             }
 
-            // Full-page rewrite: one vain headline + 2–3 short bullets (template stays if Ollama is late).
+            page.generating = true;
             flavour.Generate(
-                AlienPrompts.DiaryEnding(record.shiftNumber, facts, page.entries, 2, 3),
+                AlienPrompts.DiaryEnding(record.shiftNumber, facts, page.entries, 3, 3),
                 EndingWaitSeconds,
                 () => page.title,
                 ApplyEnding);
@@ -647,7 +668,14 @@ namespace GroundingGame.Flavour
 
         private void ApplyEnding(FlavourLine line)
         {
-            if (page == null || line == null || string.IsNullOrEmpty(line.text))
+            if (page == null)
+            {
+                NotifyReady();
+                return;
+            }
+
+            page.generating = false;
+            if (line == null || string.IsNullOrEmpty(line.text))
             {
                 NotifyReady();
                 return;
@@ -695,12 +723,9 @@ namespace GroundingGame.Flavour
                 overconfidenceGap = record != null ? record.overconfidenceGap : companion != null && companion.Confidence != null ? companion.Confidence.OverconfidenceGap : 0f
             };
 
-            if (knowledge != null)
+            for (int i = 0; i < taughtWordsThisShift.Count; i++)
             {
-                foreach (string word in knowledge.Words)
-                {
-                    snapshot.taughtWords.Add(word);
-                }
+                snapshot.taughtWords.Add(taughtWordsThisShift[i]);
             }
 
             snapshot.mistakes.AddRange(log.mistakes);
@@ -730,6 +755,11 @@ namespace GroundingGame.Flavour
                     : "No wrong deliveries. I was magnificent.");
             }
 
+            if (built.entries.Count < 2)
+            {
+                built.entries.Add(TemplateAside(source, mood));
+            }
+
             built.entries.Add(TemplateCloser(source, mood));
             while (built.entries.Count > 3)
             {
@@ -737,6 +767,31 @@ namespace GroundingGame.Flavour
             }
 
             return built;
+        }
+
+        private static string TemplateAside(DiaryFacts source, string mood)
+        {
+            if (source.mistakeCount > 0)
+            {
+                return "Corrections are compliments with unnecessary paperwork.";
+            }
+
+            if (source.wordsTaught > 0)
+            {
+                return "My vocabulary grew; the rest of the galaxy may catch up.";
+            }
+
+            if (mood == "robbed")
+            {
+                return "The scoreboard has suspiciously strong opinions.";
+            }
+
+            if (mood == "sulky")
+            {
+                return "I remain open to praise, preferably in writing.";
+            }
+
+            return "I accept applause, medals, and tasteful portraits.";
         }
 
         private static string TemplateHeadline(DiaryFacts source, string mood)

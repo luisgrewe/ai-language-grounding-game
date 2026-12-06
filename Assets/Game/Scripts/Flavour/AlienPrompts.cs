@@ -112,7 +112,9 @@ namespace GroundingGame.Flavour
                        (string.IsNullOrEmpty(context) ? string.Empty : context) +
                        SceneFacts(beat, null) +
                        "Write one vain, funny line of at most 14 words about THIS pointing and THIS word. " +
-                       "Mention \"" + word + "\". Use only the facts above. Never tease the player.",
+                       "Mention \"" + word + "\" and make clear what was learned. If the context marks it as a feature, " +
+                       "describe that feature on the pointed object (for example, 'this cube is blue'), not as the object's name. " +
+                       "Use only the stated descriptor; do not invent an object or category. Never tease the player.",
                 temperature = 0.95f,
                 numPredict = 48,
                 maxChars = 100,
@@ -477,7 +479,7 @@ namespace GroundingGame.Flavour
         }
 
         /// <summary>
-        /// Full diary page rewrite at shift end: one vain headline plus 2–3 short bullets that callback
+        /// Full diary page rewrite at shift end: one vain headline plus three short bullets that callback
         /// to real moments. Template page stays on screen if the model is late or offline.
         /// </summary>
         public static FlavourPrompt DiaryEnding(int shift, DiaryFacts facts, IList<string> soFar, int fewest, int most)
@@ -512,8 +514,9 @@ namespace GroundingGame.Flavour
             user.Append("\n").Append(toneHint)
                 .Append("\nWrite the diary PAGE: a vain title (at most 6 words) matching that mood, and ")
                 .Append(fewest == most ? fewest.ToString() : fewest + " to " + most)
-                .Append(" short bullets (at most 16 words each). Callback to 1–2 real moments from \"moments\". ")
-                .Append("No raw stat echo (avoid \"I filled N orders at X%\"). Attitude only. Use only these numbers. Never tease the player.");
+                .Append(" short bullets (at most 22 words each). Make each bullet distinct: one specific callback, ")
+                .Append("one grand boast or excuse, and one theatrical closer. Callback to 1–2 real moments from \"moments\". ")
+                .Append("No raw stat echo (avoid \"I filled N orders at X%\"). Attitude over stats. Use only these numbers. Never tease the player.");
 
             return new FlavourPrompt
             {
@@ -559,7 +562,7 @@ namespace GroundingGame.Flavour
                     string problem = facts.Problem(line.text, 8);
                     foreach (string entry in line.parts)
                     {
-                        problem = problem ?? facts.Problem(entry, 20);
+                        problem = problem ?? facts.Problem(entry, 22);
                     }
 
                     return problem;
