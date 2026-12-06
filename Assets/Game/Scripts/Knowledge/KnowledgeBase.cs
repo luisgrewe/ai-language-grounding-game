@@ -125,31 +125,35 @@ namespace GroundingGame.Knowledge
             hypothesis.positiveExamples.Add(objectId);
             hypothesis.negativeExamples.Remove(objectId);
 
-            List<GeneralizationAxis> shared = ConceptMatcher.SharedAxes(hypothesis.anchorDescriptor, descriptor);
-            shared.RemoveAll(axis => !IsAxisConsistentWithNegatives(hypothesis, axis));
+            // A confirmed exact concept is an explicit set of examples, not a feature rule.
+            if (!hypothesis.axisLocked || hypothesis.axis != GeneralizationAxis.Exact)
+            {
+                List<GeneralizationAxis> shared = ConceptMatcher.SharedAxes(hypothesis.anchorDescriptor, descriptor);
+                shared.RemoveAll(axis => !IsAxisConsistentWithNegatives(hypothesis, axis));
 
-            if (shared.Count == 1)
-            {
-                hypothesis.axis = shared[0];
-                hypothesis.axisLocked = true;
-                hypothesis.axisConfidence = 1f;
-            }
-            else if (shared.Count > 1)
-            {
-                if (!shared.Contains(hypothesis.axis))
+                if (shared.Count == 1)
                 {
                     hypothesis.axis = shared[0];
+                    hypothesis.axisLocked = true;
+                    hypothesis.axisConfidence = 1f;
                 }
+                else if (shared.Count > 1)
+                {
+                    if (!shared.Contains(hypothesis.axis))
+                    {
+                        hypothesis.axis = shared[0];
+                    }
 
-                hypothesis.axisConfidence = Math.Min(0.9f, hypothesis.axisConfidence + 0.25f);
-            }
-            else
-            {
-                // The two examples share nothing perceivable, so the alien gives up on generalizing
-                // and treats the word as a list of specific things.
-                hypothesis.axis = GeneralizationAxis.Exact;
-                hypothesis.axisLocked = true;
-                hypothesis.axisConfidence = 1f;
+                    hypothesis.axisConfidence = Math.Min(0.9f, hypothesis.axisConfidence + 0.25f);
+                }
+                else
+                {
+                    // The two examples share nothing perceivable, so the alien gives up on generalizing
+                    // and treats the word as a list of specific things.
+                    hypothesis.axis = GeneralizationAxis.Exact;
+                    hypothesis.axisLocked = true;
+                    hypothesis.axisConfidence = 1f;
+                }
             }
 
             if (HypothesisNarrowed != null)
