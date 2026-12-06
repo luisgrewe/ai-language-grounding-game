@@ -8,7 +8,7 @@ namespace GroundingGame.Companion
 {
     public enum GuessKind
     {
-        /// <summary>The word was taught and exactly one thing matches. The boring, correct case.</summary>
+        /// <summary>A single match or a choice among examples of a rule the player confirmed.</summary>
         ExactMapping,
 
         /// <summary>The word was taught, but the alien's hypothesis covers more than the player meant.</summary>
@@ -93,7 +93,14 @@ namespace GroundingGame.Companion
             VocabularyEntry entry = knowledge.Find(word);
             if (entry != null)
             {
-                return ResolveFromEntry(entry, word, available, fromPosition, false);
+                GuessResult result = ResolveFromEntry(entry, word, available, fromPosition, false);
+                if (!string.IsNullOrEmpty(color) && result.kind == GuessKind.MappingUnavailable)
+                {
+                    result.target = null;
+                    result.spokenReason = "No available " + color.ToLowerInvariant() + " item matches what I learned for \"" + word +
+                        "\". Change the word or color and try again.";
+                }
+                return result;
             }
 
             VocabularyEntry neighbour = FindPhoneticNeighbour(word);
@@ -141,12 +148,12 @@ namespace GroundingGame.Companion
                     }
                 }
 
-                InteractableObject fallback = PickMostAppealing(elsewhere.Count > 0 ? elsewhere : available, fromPosition);
+                InteractableObject fallback = PickMostAppealing(elsewhere, fromPosition);
                 return new GuessResult
                 {
                     target = fallback,
                     kind = GuessKind.MappingUnavailable,
-                    spokenReason = string.Format(
+                    spokenReason = fallback == null ? "You ruled out every available item. Try another example or change the order." : string.Format(
                         "I know what \"{0}\" means and there are none left. I brought something else.",
                         word),
                     baseConfidence = 0.3f,
@@ -159,7 +166,7 @@ namespace GroundingGame.Companion
             // nearest and shiniest among everything the hypothesis covers is exactly how an
             // over-broad mapping reveals itself.
             InteractableObject chosen = PickMostAppealing(matches, fromPosition);
-            bool overgeneralized = matches.Count > 1;
+            bool overgeneralized = matches.Count > 1 && !entry.hypothesis.axisLocked;
 
             string reason;
             string axis = entry.hypothesis.anchorDescriptor != null
@@ -168,6 +175,10 @@ namespace GroundingGame.Companion
             if (overgeneralized)
             {
                 reason = string.Format(PickLine(OvergeneralizedLines), word, axis, matches.Count);
+            }
+            else if (matches.Count > 1)
+            {
+                reason = string.Format("You confirmed the rule for \"{0}\". {1} items fit; I'll take this one.", word, matches.Count);
             }
             else
             {

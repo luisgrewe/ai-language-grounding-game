@@ -218,7 +218,7 @@ namespace GroundingGame.Language
 
             if (!reachable)
             {
-                Debug.LogWarning("[OllamaService] No Ollama server at " + baseUrl + ". Typed orders and flavour are off; the selector still works.");
+                Debug.LogWarning("[OllamaService] No Ollama server at " + baseUrl + ". Using templates for typed orders and dialogue.");
                 SetStatus(LlmStatus.Offline);
                 warmUp = null;
                 yield break;
@@ -394,11 +394,6 @@ namespace GroundingGame.Language
 
         private void Pump()
         {
-            if (current != null)
-            {
-                return;
-            }
-
             bool hold = FlavourHold != null && FlavourHold();
             if (hold)
             {
@@ -418,7 +413,7 @@ namespace GroundingGame.Language
                     continue;
                 }
 
-                if (handle.lane == LlmLane.Flavour && (hold || Time.realtimeSinceStartup < flavourResumeAt))
+                if (current != null || (handle.lane == LlmLane.Flavour && (hold || Time.realtimeSinceStartup < flavourResumeAt)))
                 {
                     continue;
                 }

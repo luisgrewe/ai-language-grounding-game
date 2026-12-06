@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using GroundingGame.Companion;
+using GroundingGame.Language;
 using GroundingGame.Persistence;
 using GroundingGame.World;
 using UnityEngine;
@@ -20,11 +22,26 @@ namespace GroundingGame.Careful
 
         private bool tuned;
         private float cruiseSpeed = -1f;
+        private LlmHandle request;
+        private int requestVersion;
+        public OllamaService Backend { private get; set; }
+        public bool IsThinking => request != null && !request.Finished;
 
         public event Action<CareProposal, CareSituation, Action<HandlingAction>> ProposalReady;
+        public event Action ProposalClosed;
+
+        [Serializable]
+        private class ModelChoice
+        {
+            public string action;
+            public string confidence;
+        }
+
+        private const string Schema = "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"Normal\",\"Slow\",\"Cradle\",\"Refuse\"]},\"confidence\":{\"type\":\"string\",\"enum\":[\"low\",\"medium\",\"high\"]}},\"required\":[\"action\",\"confidence\"]}";
 
         public void ResetForShift()
         {
+            CancelRequest();
             PendingAction = null;
             LastProposal = null;
         }
@@ -32,7 +49,7 @@ namespace GroundingGame.Careful
         public bool NeedsCare(InteractableObject item)
         {
             return FeatureFlags.BeCareful && item != null &&
-                   (item.IsFragile || item.IsAlive);
+                   (item.IsFragile || item.IsAlive || item.IsHazard);
         }
 
         /// <summary>
@@ -47,31 +64,57 @@ namespace GroundingGame.Careful
             }
 
             CareSituation situation = CareSituation.From(item, crowded, patience);
-            CareProposal proposal;
-            switch (FeatureFlags.CareProposer)
+            CareProposal proposal = Memory.Nearest(situation);
+            if (FeatureFlags.CareProposer == CareProposer.Llm)
             {
-                case CareProposer.AlwaysAsk:
-                    proposal = new CareProposal
+                if (Backend != null && Backend.IsReady)
+                {
+                    int version = ++requestVersion;
+                    string facts = "Tags: " + situation.hazards + "; size: " + situation.size +
+                        "; crowded: " + crowded + "; customer patience: " + Mathf.RoundToInt(100f * patience) +
+                        "%; local suggestion: " + proposal.action + " (" + proposal.rationale + ")";
+                    string body = Backend.BuildChatBody("Suggest how Zib should carry one market item. Use the facts and taught example if applicable. " +
+                        "Do not cradle large items. Prefer a safe delivery over refusing. Reply only with the specified JSON.",
+                        new List<string[]> { new[] { "user", facts } }, Schema, 0f, 40);
+                    request = Backend.Submit(LlmLane.Instruction, "care proposal", "/api/chat", body, 6f, result =>
                     {
-                        action = HandlingAction.Normal,
-                        rationale = "Always ask the player how to handle this.",
-                        confidence = "low",
-                        fromModel = false
-                    };
-                    break;
-                case CareProposer.NearestNeighbour:
-                    proposal = Memory.Nearest(situation);
-                    break;
-                default:
-                    proposal = Memory.Nearest(situation);
-                    if (proposal.action == HandlingAction.Normal)
-                    {
-                        proposal = CareMemory.DefaultFor(situation, true);
-                    }
+                        if (version != requestVersion) return;
+                        request = null;
+                        CareProposal model = result.ok ? ReadModelChoice(result.content, situation) : null;
+                        if (model == null) proposal.rationale = "Local fallback (no usable model reply). " + proposal.rationale;
+                        Backend.RecordVerdict(result.trace, model != null ? "valid care proposal; awaiting player" : "using local care fallback", null);
+                        Present(model ?? proposal, situation, continueWith);
+                    }, 2f);
+                    return true;
+                }
 
-                    break;
+                proposal.rationale = "Local fallback (model not ready). " + proposal.rationale;
+            }
+            else if (FeatureFlags.CareProposer == CareProposer.AlwaysAsk)
+            {
+                proposal = new CareProposal { action = HandlingAction.Normal, rationale = "How should I carry this?", confidence = "low" };
             }
 
+            Present(proposal, situation, continueWith);
+            return true;
+        }
+
+        public static CareProposal ReadModelChoice(string content, CareSituation situation)
+        {
+            if (situation == null || string.IsNullOrWhiteSpace(content)) return null;
+            ModelChoice choice;
+            try { choice = JsonUtility.FromJson<ModelChoice>(content); }
+            catch (ArgumentException) { return null; }
+            if (choice == null || !Enum.TryParse(choice.action, true, out HandlingAction action) ||
+                !string.Equals(choice.action, action.ToString(), StringComparison.OrdinalIgnoreCase) ||
+                !CareMemory.Applicable(action, situation) ||
+                (choice.confidence != "low" && choice.confidence != "medium" && choice.confidence != "high")) return null;
+            return new CareProposal { action = action, rationale = "Local model suggestion for this " + situation.size +
+                " item (" + situation.hazards + ").", confidence = choice.confidence, fromModel = true };
+        }
+
+        private void Present(CareProposal proposal, CareSituation situation, Action<HandlingAction> continueWith)
+        {
             if (!CareMemory.Applicable(proposal.action, situation))
             {
                 proposal.action = HandlingAction.Slow;
@@ -81,17 +124,27 @@ namespace GroundingGame.Careful
             LastProposal = proposal;
             if (ProposalReady != null)
             {
+                int version = requestVersion;
                 ProposalReady(proposal, situation, action =>
                 {
+                    if (version != requestVersion || !CareMemory.Applicable(action, situation)) return;
                     PendingAction = action;
                     continueWith(action);
                 });
-                return true;
+                return;
             }
 
-            PendingAction = proposal.action;
-            continueWith(proposal.action);
-            return true;
+            Debug.LogWarning("[Care] No confirmation panel available; cancelling delivery.");
+            continueWith(HandlingAction.Refuse);
+        }
+
+        private void CancelRequest()
+        {
+            requestVersion++;
+            Backend?.Cancel(request);
+            request = null;
+            PendingAction = null;
+            ProposalClosed?.Invoke();
         }
 
         public void Remember(CareSituation situation, HandlingAction action, bool careful)
@@ -134,6 +187,7 @@ namespace GroundingGame.Careful
         /// <summary>Puts walk speed back to what it was before this carry.</summary>
         public void Release(CompanionBrain alien)
         {
+            CancelRequest();
             if (alien == null || !tuned)
             {
                 return;

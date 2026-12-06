@@ -10,6 +10,32 @@ namespace GroundingGame.EditorTests
 {
     public class DiaryFactsTests
     {
+        [Test]
+        public void ReportCountsJudgedDeliveriesOnceAndDoesNotCarryThemIntoTheNextShift()
+        {
+            var shift = new SessionMetrics { instructionsIssued = 3 };
+            Assert.AreEqual(0, shift.JudgedAttempts);
+            shift.RecordOutcome(GroundingGame.Language.InputSource.Typed, false);
+            shift.RecordOutcome(GroundingGame.Language.InputSource.Structured, true);
+            Assert.AreEqual(2, shift.JudgedAttempts);
+            Assert.AreEqual(50f, shift.Accuracy);
+            Assert.AreEqual(50f, shift.ErrorRate);
+            Assert.AreEqual(1, shift.misinterpretations);
+            var lifetime = new SessionMetrics();
+            lifetime.Add(shift);
+            shift.Reset();
+            Assert.AreEqual(0, shift.JudgedAttempts);
+            Assert.AreEqual(2, lifetime.JudgedAttempts);
+        }
+
+        [Test]
+        public void AnUntestedShiftDoesNotTellTheModelItScoredZero()
+        {
+            var facts = new DiaryFacts { evaluated = false };
+            StringAssert.Contains("\"accuracy\":null", facts.Json());
+            StringAssert.Contains("\"gap\":null", facts.Json());
+        }
+
         private static DiaryFacts Sample()
         {
             var facts = new DiaryFacts

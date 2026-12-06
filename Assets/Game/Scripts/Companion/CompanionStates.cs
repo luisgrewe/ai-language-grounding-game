@@ -174,6 +174,12 @@ namespace GroundingGame.Companion
         public void Tick(CompanionBrain brain)
         {
             InteractableObject target = guess.target;
+            if (!ReferenceEquals(recipient, null) && !StallController.IsPresentForOrder(recipient))
+            {
+                brain.SayInstruction("That order closed before pickup. Choose a waiting customer.");
+                brain.ReturnToFollow();
+                return;
+            }
             if (target == null || !target.gameObject.activeInHierarchy)
             {
                 brain.Say("It was here a moment ago.");
@@ -202,7 +208,13 @@ namespace GroundingGame.Companion
 
                 brain.ClearTarget();
                 brain.PickUp(target);
-                brain.Fsm.Change(new DeliveringState(guess, word, Time.time - elapsed, recipient));
+                if (brain.Carried != target)
+                {
+                    brain.SayInstruction("I couldn't pick that up. Please try another order.");
+                    brain.ReturnToFollow();
+                    return;
+                }
+                brain.Fsm.Change(new DeliveringState(guess, word, recipient));
                 return;
             }
 
@@ -230,6 +242,7 @@ namespace GroundingGame.Companion
 
                 reviewStarted = true;
                 reviewRemaining = ReviewSeconds;
+                brain.Metrics?.RecordLatency(elapsed);
                 brain.MarkTarget(guess);
             }
         }
@@ -242,7 +255,6 @@ namespace GroundingGame.Companion
     {
         private readonly GuessResult guess;
         private readonly string word;
-        private readonly float issuedAt;
         private float elapsed;
         private bool announced;
         private bool handedOver;
@@ -250,11 +262,10 @@ namespace GroundingGame.Companion
 
         private readonly Customer recipient;
 
-        public DeliveringState(GuessResult guess, string word, float issuedAt, Customer recipient)
+        public DeliveringState(GuessResult guess, string word, Customer recipient)
         {
             this.guess = guess;
             this.word = word;
-            this.issuedAt = issuedAt;
             this.recipient = recipient;
         }
 
@@ -264,11 +275,13 @@ namespace GroundingGame.Companion
         {
             elapsed = 0f;
             announced = false;
-            waitingCare = false;
+            waitingCare = true;
 
             if (brain.Care != null && brain.Carried != null &&
-                brain.Care.TryPropose(brain.Carried, false, 1f, action =>
+                brain.Care.TryPropose(brain.Carried, brain.CounterCrowded?.Invoke() == true,
+                    recipient != null ? recipient.PatienceFraction : 1f, action =>
                 {
+                    if (brain.Fsm.Current != this) return;
                     waitingCare = false;
                     brain.Care.Apply(brain, action);
                     if (action != Careful.HandlingAction.Refuse && brain.DeliveryPoint != null)
@@ -277,10 +290,11 @@ namespace GroundingGame.Companion
                     }
                 }))
             {
-                waitingCare = true;
+                if (brain.Care.IsThinking) brain.Hint("Checking how to carry this item. Esc cancels the order.");
                 return;
             }
 
+            waitingCare = false;
             if (brain.DeliveryPoint != null)
             {
                 brain.SetDestination(brain.DeliveryPoint.position);
@@ -289,6 +303,12 @@ namespace GroundingGame.Companion
 
         public void Tick(CompanionBrain brain)
         {
+            if (!ReferenceEquals(recipient, null) && !StallController.IsPresentForOrder(recipient))
+            {
+                brain.SayInstruction("That order closed. I put the item back; choose a waiting customer.");
+                brain.ReturnToFollow();
+                return;
+            }
             if (waitingCare)
             {
                 return;
@@ -298,7 +318,7 @@ namespace GroundingGame.Companion
 
             if (brain.DeliveryPoint == null || brain.Carried == null)
             {
-                brain.Fsm.Change(new FollowState());
+                brain.ReturnToFollow();
                 return;
             }
 
@@ -313,13 +333,13 @@ namespace GroundingGame.Companion
             if (elapsed > brain.FetchTimeout)
             {
                 brain.Say("I have lost the counter.");
-                brain.Fsm.Change(new FollowState());
+                brain.ReturnToFollow();
                 return;
             }
 
             if (brain.HasArrivedAt(brain.DeliveryPoint.position, brain.ArriveThreshold))
             {
-                if (handedOver)
+                if (handedOver || (recipient != null && recipient.Phase == CustomerPhase.Arriving))
                 {
                     return;
                 }
@@ -333,7 +353,6 @@ namespace GroundingGame.Companion
                     item = brain.Carried,
                     guess = guess,
                     recipient = recipient,
-                    latencySeconds = Time.time - issuedAt,
                     source = brain.PendingSource
                 };
 

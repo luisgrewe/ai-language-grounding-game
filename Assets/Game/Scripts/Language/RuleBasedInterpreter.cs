@@ -14,27 +14,27 @@ namespace GroundingGame.Language
     {
         private static readonly string[] FetchPrefixes =
         {
-            "fetch me the", "fetch me a", "fetch the", "fetch a", "fetch",
-            "bring me the", "bring me a", "bring the", "bring a", "bring",
+            "fetch me the", "fetch me a", "fetch me", "fetch the", "fetch a", "fetch",
+            "bring me the", "bring me a", "bring me", "bring the", "bring a", "bring",
             "get me the", "get me a", "get the", "get a", "get",
             "find me the", "find the", "find",
-            "give me the", "give me a", "give me",
+            "give me the", "give me a", "give me", "give",
             "go get the", "go and get the",
             "grab me the", "grab the", "grab",
             "i need the", "i need a", "i need",
-            "pass me the", "pass the", "pass customer",
-            "hand me the", "hand me a",
+            "pass me the", "pass the", "pass",
+            "hand me the", "hand me a", "hand",
             "deliver the", "deliver a", "deliver"
         };
 
         private static readonly string[] Fillers = { "please", "now", "quickly", "thanks", "thank you" };
 
         private static readonly Regex CustomerSlot = new Regex(
-            @"\b(?:to\s+)?(?:the\s+)?(?:customer|slot)\s*(\d+)\b",
+            @"\b(?:to\s+)?(?:the\s+)?(?:customer|slot)\s*(\d+|one|two|three)\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex OrdinalCustomer = new Regex(
-            @"\b(?:the\s+)?(first|second|third|1st|2nd|3rd)\s+customer\b",
+            @"\b(?:to\s+)?(?:the\s+)?(first|second|third|1st|2nd|3rd)\s+customer\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex BareCustomer = new Regex(
@@ -82,12 +82,13 @@ namespace GroundingGame.Language
                 remainder = BareCustomer.Replace(remainder, " ").Trim();
                 remainder = StripArticles(CollapseSpaces(remainder));
 
-                if (string.IsNullOrEmpty(remainder))
+                if (string.IsNullOrEmpty(remainder) && string.IsNullOrEmpty(color))
                 {
                     return ActionProposal.Failed(text, InterpretFailure.NoTargetWord);
                 }
 
-                bool any = IsAnyTarget(remainder);
+                remainder = OpenSizeWord(remainder) ?? remainder;
+                bool any = string.IsNullOrEmpty(remainder) || IsAnyTarget(remainder);
                 return new ActionProposal
                 {
                     actionType = GameActionType.Fetch,
@@ -101,13 +102,18 @@ namespace GroundingGame.Language
             }
 
             // A bare word is treated as "fetch that", which keeps the loop quick under pressure.
-            string bare = StripArticles(normalized);
+            string bare = OpenSizeWord(normalized) ?? StripArticles(normalized);
+            if (bare.Length == 0 && !string.IsNullOrEmpty(color))
+            {
+                return new ActionProposal { actionType = GameActionType.Fetch, anyTarget = true, color = color, recipientSlot = slot, rawText = text };
+            }
             if (!string.IsNullOrEmpty(bare) && !bare.Contains(" "))
             {
                 return new ActionProposal
                 {
                     actionType = GameActionType.Fetch,
-                    targetWord = bare,
+                    anyTarget = IsAnyTarget(bare),
+                    targetWord = IsAnyTarget(bare) ? null : bare,
                     color = color,
                     recipientSlot = slot,
                     confidence = 0.7f,
@@ -121,7 +127,25 @@ namespace GroundingGame.Language
         private static bool IsAnyTarget(string word)
         {
             return word == "any" || word == "anything" || word == "something" ||
-                   word == "whatever" || word == "item" || word == "any item";
+                   word == "whatever" || word == "item" || word == "thing" || word == "object" ||
+                   word == "one" || word == "any item" || word == "any object";
+        }
+
+        // A size without a concrete noun belongs in the learned Size block, not a new multi-word label.
+        internal static string OpenSizeWord(string phrase)
+        {
+            string size = null;
+            foreach (string token in ConceptMatcher.Normalize(phrase).Split(' '))
+            {
+                if (token == "small" || token == "large")
+                {
+                    if (size != null && token != size) return null;
+                    size = token;
+                }
+                else if (!IsAnyTarget(token) && token != "a" && token != "an" && token != "the" &&
+                    token != "that" && token != "is" && token != "and") return null;
+            }
+            return size;
         }
 
         private static string ExtractColor(string input, out string color)
@@ -152,7 +176,8 @@ namespace GroundingGame.Language
             Match numbered = CustomerSlot.Match(input);
             if (numbered.Success)
             {
-                int.TryParse(numbered.Groups[1].Value, out slot);
+                string number = numbered.Groups[1].Value;
+                if (!int.TryParse(number, out slot)) slot = number == "one" ? 1 : number == "two" ? 2 : 3;
                 return CollapseSpaces(CustomerSlot.Replace(input, " "));
             }
 
@@ -164,6 +189,12 @@ namespace GroundingGame.Language
             }
 
             return input;
+        }
+
+        internal static int NamedSlot(string normalized)
+        {
+            ExtractSlot(normalized, out int slot);
+            return slot;
         }
 
         private static int OrdinalToSlot(string word)

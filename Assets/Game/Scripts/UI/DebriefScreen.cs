@@ -37,6 +37,7 @@ namespace GroundingGame.UI
         public event Action ContinueRequested;
 
         public bool IsOpen { get { return backdrop != null && backdrop.gameObject.activeSelf; } }
+        public bool ShowsDiary => IsOpen && diaryColumn.gameObject.activeSelf;
 
         /// <summary>Same path as clicking "start next shift".</summary>
         public void Continue()
@@ -94,7 +95,7 @@ namespace GroundingGame.UI
             UiFactory.Place(statColumn, new Vector2(0f, 0f), new Vector2(0.5f, 1f), new Vector2(36f, 108f), new Vector2(-12f, -112f));
 
             var layout = column.AddComponent<VerticalLayoutGroup>();
-            layout.spacing = 7f;
+            layout.spacing = 4f;
             layout.childControlHeight = true;
             layout.childControlWidth = true;
             layout.childForceExpandHeight = false;
@@ -157,19 +158,21 @@ namespace GroundingGame.UI
 
             AddStat(
                 "Instruction accuracy",
-                record.accuracy > 0f || ctx.Metrics.instructionsIssued > 0 ? string.Format("{0:0}%", record.accuracy) : "not yet evaluated",
+                record.judgedAttempts > 0 ? string.Format("{0:0}%", record.accuracy) : "not yet evaluated",
                 UiTheme.Gauge(record.accuracy / 100f));
 
-            AddStat("Misinterpretation rate", string.Format("{0:0}%", record.errorRate), record.errorRate > 30f ? UiTheme.Red : UiTheme.Green);
-            AddStat("Corrections per attempt", string.Format("{0:0.00}", ctx.Metrics.CorrectionsPerAttempt), UiTheme.Violet);
-            AddStat("Median response", record.medianLatency > 0f ? string.Format("{0:0.0}s", record.medianLatency) : "--", UiTheme.Dim);
+            AddStat("Misinterpretation rate", record.judgedAttempts > 0 ? string.Format("{0:0}%", record.errorRate) : "--", record.errorRate > 30f ? UiTheme.Red : UiTheme.Green);
+            AddStat("Corrections per instruction", string.Format("{0:0.00}", record.correctionsPerAttempt), UiTheme.Violet);
+            AddStat("Median time to mark item", record.medianLatency > 0f ? string.Format("{0:0.0}s", record.medianLatency) : "--", UiTheme.Dim);
+            if (record.typedRequests > 0)
+                AddStat("Typed order to review", string.Format("{0:0.00}s median", record.medianInterpretSeconds), UiTheme.Dim);
 
             AddSeparator();
 
             AddStat("It claimed it was right", string.Format("{0:0}%", record.selfReportedConfidence), UiTheme.Amber);
             AddStat(
                 "Overconfidence gap",
-                string.Format("{0:+0;-0} points", record.overconfidenceGap),
+                record.judgedAttempts > 0 ? string.Format("{0:+0;-0;0} points", record.overconfidenceGap) : "--",
                 record.overconfidenceGap > 15f ? UiTheme.Red : UiTheme.Green);
 
             if (record.mistakes > 0)
@@ -263,7 +266,7 @@ namespace GroundingGame.UI
         private void AddStat(string label, string value, Color valueColor)
         {
             GameObject row = UiFactory.Node(statColumn, "Stat");
-            UiFactory.SizeHint(row, 28f);
+            UiFactory.SizeHint(row, 24f);
             statRows.Add(row);
 
             TextMeshProUGUI name = UiFactory.Label(row.transform, "Name", label, UiTheme.SizeBody, TextAlignmentOptions.Left, UiTheme.Dim, FontStyles.Normal, 0f, false);
@@ -295,11 +298,17 @@ namespace GroundingGame.UI
             statRows.Clear();
         }
 
-        private void OnContinue()
+        internal void Hide()
         {
+            if (!IsOpen) return;
             backdrop.gameObject.SetActive(false);
             InputGate.Release();
+        }
 
+        private void OnContinue()
+        {
+            if (!IsOpen) return;
+            Hide();
             if (ContinueRequested != null)
             {
                 ContinueRequested();

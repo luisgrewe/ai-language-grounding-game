@@ -1,3 +1,4 @@
+using GroundingGame.World;
 using UnityEngine;
 
 namespace GroundingGame.Stall
@@ -36,22 +37,16 @@ namespace GroundingGame.Stall
             return string.Format(phrasing, requestedWord);
         }
 
-        public bool IsSatisfiedBy(string objectId)
+        public bool IsSatisfiedBy(InteractableObject item)
         {
-            if (acceptableObjectIds == null || string.IsNullOrEmpty(objectId))
+            if (item == null)
             {
                 return false;
             }
 
-            for (int i = 0; i < acceptableObjectIds.Length; i++)
-            {
-                if (acceptableObjectIds[i] == objectId)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return ShiftFeatures.IsFeatureWord(requestedWord)
+                ? ShiftFeatures.Matches(requestedWord, item.Descriptor)
+                : acceptableObjectIds != null && System.Array.IndexOf(acceptableObjectIds, item.ObjectId) >= 0;
         }
     }
 }

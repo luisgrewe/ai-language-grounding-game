@@ -29,6 +29,7 @@ namespace GroundingGame.UI
         private Action onCancel;
         private Action onSwitchMode;
         private bool open;
+        private int openedOnFrame;
         private RectTransform choices;
         private readonly List<Action> cycleChoice = new List<Action>();
         private Action onStructuredConfirm;
@@ -160,6 +161,7 @@ namespace GroundingGame.UI
             }
 
             onConfirm = confirm;
+            openedOnFrame = Time.frameCount;
             onCancel = cancel;
             onSwitchMode = switchToChoices;
 
@@ -280,7 +282,7 @@ namespace GroundingGame.UI
 
         private void Update()
         {
-            if (!open)
+            if (!open || Time.frameCount == openedOnFrame)
             {
                 return;
             }

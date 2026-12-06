@@ -58,6 +58,39 @@ namespace GroundingGame.EditorTests
         }
 
         [Test]
+        public void AModelCannotTranslateAnInventedNounOrInventARecipient()
+        {
+            const string order = "Please bring the blue mip to customer two!";
+            var good = OllamaReplyParser.ParsePlayerOrder(Reply(true, "mip", false, "blue", 2), order, Slots);
+            Assert.AreEqual("mip", good.targetWord);
+            Assert.AreEqual(2, good.recipientSlot);
+            Assert.IsFalse(OllamaReplyParser.ParsePlayerOrder(Reply(true, "lamp", false, "blue", 2), order, Slots).IsActionable);
+            Assert.IsFalse(OllamaReplyParser.ParsePlayerOrder(Reply(true, "mip", false, "", 2), "get the mip", Slots).IsActionable);
+            Assert.IsTrue(OllamaReplyParser.ParsePlayerOrder(Reply(true, "", true, "red", 2),
+                "give the second customer any item that is red", Slots).anyTarget);
+        }
+
+        [Test]
+        public void OfflineTemplatesKeepColorOnlyAndInventedWordOrdersPlayable()
+        {
+            var parser = new RuleBasedInterpreter();
+            var colorOnly = parser.Parse("bring a blue one");
+            Assert.IsTrue(colorOnly.anyTarget);
+            Assert.AreEqual("blue", colorOnly.color);
+            Assert.IsTrue(parser.Parse("blue").IsActionable);
+            var sized = parser.Parse("bring me something small and blue");
+            Assert.AreEqual("small", sized.targetWord);
+            Assert.AreEqual("blue", sized.color);
+            var sizedReply = OllamaReplyParser.ParsePlayerOrder(Reply(true, "small one", true, "blue", 0),
+                "bring a small blue one", Slots);
+            Assert.AreEqual("small", sizedReply.targetWord);
+            Assert.IsFalse(sizedReply.anyTarget);
+            var order = parser.Parse("give customer two the mip");
+            Assert.AreEqual("mip", order.targetWord);
+            Assert.AreEqual(2, order.recipientSlot);
+        }
+
+        [Test]
         public void AnythingBecomesAnyTarget()
         {
             ActionProposal p = Parse(Reply(true, "anything", true, "blue", 3));
@@ -116,6 +149,7 @@ namespace GroundingGame.EditorTests
         {
             Assert.AreEqual(InterpretFailure.UnparseableReply, Parse("FETCH|lamp|red|2").failureReason);
             Assert.AreEqual(InterpretFailure.UnparseableReply, Parse("").failureReason);
+            Assert.AreEqual(InterpretFailure.UnparseableReply, Parse("{\"unexpected\":true}").failureReason);
             Assert.AreEqual(InterpretFailure.UnparseableReply,
                 OllamaReplyParser.ParseChat("not json", "raw", Slots).failureReason);
         }

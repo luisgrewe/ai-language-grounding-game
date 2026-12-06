@@ -21,6 +21,7 @@ namespace GroundingGame.Teaching
         [SerializeField] private float interpretTimeoutSeconds = 10f;
 
         private int requestVersion;
+        private float interpretStarted;
         private Coroutine watchdogRoutine;
 
         public StallController Stall { get; set; }
@@ -46,7 +47,7 @@ namespace GroundingGame.Teaching
         }
 
         /// <summary>Raised when the player opens the instruct prompt.</summary>
-        public event Action InstructPromptRequested;
+        public event Action<bool> InstructPromptRequested;
 
         /// <summary>Raised when a typed order has been read, or has failed to be, and can be reviewed.</summary>
         public event Action<ActionProposal> FreeTextInterpreted;
@@ -99,8 +100,16 @@ namespace GroundingGame.Teaching
         {
             // Esc always aborts a hung free-text interpret, even with no panel open.
             Keyboard keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && companion?.Care?.IsThinking == true)
+            {
+                InputGate.ConsumeFrame();
+                companion.ReturnToFollow();
+                RaiseNotice("Care check cancelled. The item is back on the shelf.");
+                return;
+            }
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && IsInterpreting)
             {
+                InputGate.ConsumeFrame();
                 CancelPrompt();
                 RaiseNotice("Cancelled. Press T for the selector, or F2 to type again.");
                 return;
@@ -120,9 +129,18 @@ namespace GroundingGame.Teaching
             {
                 OpenPrompt();
             }
+            else if (keyboard.f2Key.wasPressedThisFrame)
+            {
+                OpenPrompt(true);
+            }
         }
 
         public void OpenPrompt()
+        {
+            OpenPrompt(false);
+        }
+
+        private void OpenPrompt(bool typed)
         {
             AbortInFlight();
 
@@ -149,7 +167,7 @@ namespace GroundingGame.Teaching
 
             if (InstructPromptRequested != null)
             {
-                InstructPromptRequested();
+                InstructPromptRequested(typed);
             }
         }
 
@@ -161,8 +179,7 @@ namespace GroundingGame.Teaching
         }
 
         /// <summary>
-        /// A typed order. Rules run first for simple sentences; the LLM is only used when templates
-        /// miss. Whatever happens, the result comes back through <see cref="FreeTextInterpreted"/>.
+        /// Typed orders use the local model when ready; templates keep the same review flow offline.
         /// </summary>
         public void SubmitFreeText(string text)
         {
@@ -180,19 +197,9 @@ namespace GroundingGame.Teaching
             AbortInFlight();
             int version = ++requestVersion;
             IsInterpreting = true;
+            interpretStarted = Time.realtimeSinceStartup;
             PendingHeard = null;
             companion.EnterListening();
-
-            ActionProposal rules = templates.Parse(text);
-            if (rules.IsActionable)
-            {
-                companion.Say("I heard: " + Summarize(rules));
-                Finish(version, rules);
-                return;
-            }
-
-            companion.Say("Hmm... let me work out what you meant.");
-            RaiseNotice("Understanding… Esc cancels. Or press T for choices.");
 
             if (!FreeTextAvailable)
             {
@@ -200,19 +207,15 @@ namespace GroundingGame.Teaching
                 return;
             }
 
+            RaiseNotice("Understanding… Esc cancels. Or press T for choices.");
             watchdogRoutine = StartCoroutine(Watchdog(version, text));
             freeText.Interpret(text, proposal =>
-                Finish(version, proposal ?? ActionProposal.Failed(text, InterpretFailure.UnparseableReply)));
-        }
-
-        private static string Summarize(ActionProposal proposal)
-        {
-            if (proposal.anyTarget)
             {
-                return "any item";
-            }
-
-            return string.IsNullOrEmpty(proposal.targetWord) ? "an order" : proposal.targetWord;
+                InterpretFailure reason = proposal?.failureReason ?? InterpretFailure.UnparseableReply;
+                Finish(version, reason == InterpretFailure.UnparseableReply ||
+                    reason == InterpretFailure.BackendUnavailable || reason == InterpretFailure.TimedOut
+                    ? Fallback(text, reason) : proposal);
+            });
         }
 
         private IEnumerator Watchdog(int version, string text)
@@ -223,12 +226,9 @@ namespace GroundingGame.Teaching
                 yield break;
             }
 
-            if (freeText != null)
-            {
-                freeText.Cancel();
-            }
-
+            watchdogRoutine = null;
             Finish(version, Fallback(text, InterpretFailure.TimedOut));
+            freeText?.Cancel();
         }
 
         private ActionProposal Fallback(string text, InterpretFailure reason)
@@ -249,13 +249,20 @@ namespace GroundingGame.Teaching
             requestVersion++;
             IsInterpreting = false;
             proposal.source = InputSource.Typed;
+            proposal.interpretSeconds = Time.realtimeSinceStartup - interpretStarted;
 
             if (metrics != null)
             {
                 metrics.RecordInterpretation(proposal.failureReason, proposal.interpretSeconds);
             }
 
-            if (InputGate.PanelOpen || Stall == null || Stall.FindPresent() == null)
+            if (Stall == null || Stall.FindPresent() == null)
+            {
+                CancelPrompt();
+                RaiseNotice("That customer is no longer waiting. No order was sent.");
+                return;
+            }
+            if (InputGate.PanelOpen)
             {
                 PendingHeard = proposal;
                 if (companion != null)
@@ -370,6 +377,7 @@ namespace GroundingGame.Teaching
         public void CancelPrompt()
         {
             ClearPendingPrefill();
+            PendingHeard = null;
             AbortInFlight();
             if (companion != null)
             {

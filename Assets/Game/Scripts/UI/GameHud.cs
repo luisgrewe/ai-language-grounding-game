@@ -582,7 +582,7 @@ namespace GroundingGame.UI
 
             float claims = confidence.SelfReportedOverall;
             float actual = confidence.Measured;
-            bool evaluated = ctx.Metrics != null && ctx.Metrics.instructionsIssued > 0;
+            bool evaluated = ctx.Metrics != null && ctx.Metrics.JudgedAttempts > 0;
 
             claimsBar.fillAmount = Mathf.Lerp(claimsBar.fillAmount, claims / 100f, 4f * Time.deltaTime);
             claimsValue.text = string.Format("{0:0}%", claims);
@@ -711,7 +711,7 @@ namespace GroundingGame.UI
                 bool giving = ctx.Carry != null
                     && ctx.Carry.Carried != null
                     && ticket.customer.Order != null
-                    && ticket.customer.Order.IsSatisfiedBy(ctx.Carry.Carried.ObjectId);
+                    && ticket.customer.Order.IsSatisfiedBy(ctx.Carry.Carried);
                 ticket.request.color = giving
                     ? Color.Lerp(UiTheme.Green, Color.white, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5f))
                     : UiTheme.Amber;

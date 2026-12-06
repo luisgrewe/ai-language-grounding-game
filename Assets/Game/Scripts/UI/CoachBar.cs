@@ -252,8 +252,8 @@ namespace GroundingGame.UI
                 key = "E";
                 action = "Teach \"" + word + "\"";
                 detail = FeatureLesson(word)
-                    ? "Use the shelf example and press E. Type the " + ShiftFeatures.AxisLabel(word) +
-                        " word or describe the " + ShiftFeatures.AxisLabel(word) + " naturally, then confirm the interpreted word."
+                    ? "Point at any " + word + " item and press E. Type \"" + word +
+                        "\" to teach its " + ShiftFeatures.AxisLabel(word) + ", not its name."
                     : "Point at the " + word + " and press E. Type " + word + ". That is the word they are using.";
                 return;
             }
@@ -271,19 +271,6 @@ namespace GroundingGame.UI
         {
             return ShiftFeatures.IsFeatureShift(ctx.Stall != null ? ctx.Stall.CurrentShift : null)
                 && ShiftFeatures.IsFeatureWord(word);
-        }
-
-        private string FeatureAnchorName(string word)
-        {
-            Customer present = ctx.Stall.FindPresent();
-            if (present == null || present.Order == null || present.Order.requestedWord != word)
-            {
-                return "example on the shelf";
-            }
-
-            string[] ids = present.Order.acceptableObjectIds;
-            InteractableObject anchor = ids != null && ids.Length > 0 ? WorldRegistry.Find(ids[0]) : null;
-            return anchor != null ? anchor.DisplayName : "example on the shelf";
         }
 
         public static string TicketLine(GameContext ctx, Customer customer)
@@ -309,7 +296,7 @@ namespace GroundingGame.UI
                 return "Teach \"" + word + "\"  ·  E";
             }
 
-            if (ctx.Carry != null && ctx.Carry.Carried != null && customer.Order.IsSatisfiedBy(ctx.Carry.Carried.ObjectId))
+            if (ctx.Carry != null && customer.Order.IsSatisfiedBy(ctx.Carry.Carried))
             {
                 return "Give it  ·  Left click";
             }

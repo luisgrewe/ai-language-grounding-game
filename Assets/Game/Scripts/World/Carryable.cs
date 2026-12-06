@@ -12,6 +12,7 @@ namespace GroundingGame.World
     {
         private const float ReturnSeconds = 0.28f;
         private static readonly List<Carryable> all = new List<Carryable>();
+        public static event System.Action StockRemoved;
 
         [SerializeField] private float followSpeed = 14f;
 
@@ -62,10 +63,24 @@ namespace GroundingGame.World
             }
         }
 
+        public static void RestockIfMissing(System.Predicate<InteractableObject> matches)
+        {
+            Carryable replacement = null;
+            foreach (Carryable stock in all)
+            {
+                if (stock == null || !matches(stock.GetComponent<InteractableObject>())) continue;
+                if (stock.gameObject.activeInHierarchy) return;
+                if (replacement == null) replacement = stock;
+            }
+
+            if (replacement != null) replacement.Restock();
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetOnPlay()
         {
             all.Clear();
+            StockRemoved = null;
         }
 
         private void Restock()
@@ -79,9 +94,9 @@ namespace GroundingGame.World
 
             if (body != null)
             {
+                body.isKinematic = false;
                 body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
-                body.isKinematic = false;
             }
         }
 
@@ -153,6 +168,7 @@ namespace GroundingGame.World
         {
             holdAnchor = null;
             gameObject.SetActive(false);
+            StockRemoved?.Invoke();
         }
 
         private void SetCollidersEnabled(bool enabled)

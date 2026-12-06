@@ -16,6 +16,7 @@ namespace GroundingGame.Persistence
 
         public int schemaVersion = CurrentSchemaVersion;
         public string slotName = "default";
+        public bool freshMemoryNextSession;
 
         public long lastPlayedUtcTicks;
         public float totalPlaytimeSeconds;
@@ -77,6 +78,14 @@ namespace GroundingGame.Persistence
         public float accuracy;
         public float errorRate;
         public float medianLatency;
+        public int judgedAttempts;
+        public float correctionsPerAttempt;
+        public int typedHits;
+        public int typedMisses;
+        public int typedRequests;
+        public int typedFallbacks;
+        public int typedTimeouts;
+        public float medianInterpretSeconds;
         public float selfReportedConfidence;
         public float overconfidenceGap;
         public long completedUtcTicks;

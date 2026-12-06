@@ -39,7 +39,6 @@ namespace GroundingGame.Stall
         private int spawnedCount;
         private int resolvedCount;
         private float nextSpawnTime;
-        private int wordsTaughtAtShiftStart;
         private int creditsAtShiftStart;
         private int flagVersionAtShiftStart;
         private string lastRequestedWord;
@@ -57,6 +56,7 @@ namespace GroundingGame.Stall
         public IReadOnlyList<Customer> ActiveCustomers { get { return activeCustomers; } }
 
         public bool LastDeliveryByCompanion { get; private set; }
+        public Func<bool> AwaitingModel { private get; set; }
 
         public Transform CounterPoint { get { return counterPoint; } }
 
@@ -101,6 +101,7 @@ namespace GroundingGame.Stall
             saveSystem = save;
 
             slotOccupants = new Customer[Mathf.Max(1, queueSlots.Length)];
+            Carryable.StockRemoved += RestockOpenOrders;
 
             if (companion != null)
             {
@@ -117,6 +118,7 @@ namespace GroundingGame.Stall
 
         private void OnDestroy()
         {
+            Carryable.StockRemoved -= RestockOpenOrders;
             if (companion != null)
             {
                 companion.DeliveryArrived -= OnCompanionDelivery;
@@ -181,7 +183,7 @@ namespace GroundingGame.Stall
             spawnedCount = 0;
             resolvedCount = 0;
             nextSpawnTime = Time.time + currentShift.firstSpawnDelay;
-            wordsTaughtAtShiftStart = knowledge != null ? knowledge.Count : 0;
+            metrics?.Reset();
             creditsAtShiftStart = profile != null ? profile.credits : 0;
             flagVersionAtShiftStart = FeatureFlags.Version;
             shuffleBag.Clear();
@@ -484,7 +486,7 @@ namespace GroundingGame.Stall
             for (int i = 0; i < available.Count; i++)
             {
                 InteractableObject candidate = available[i];
-                if (candidate == null || trapOrder == null || trapOrder.IsSatisfiedBy(candidate.ObjectId))
+                if (candidate == null || trapOrder == null || trapOrder.IsSatisfiedBy(candidate))
                 {
                     continue;
                 }
@@ -550,7 +552,7 @@ namespace GroundingGame.Stall
                     continue;
                 }
 
-                if (trapOrder.IsSatisfiedBy(candidate.ObjectId))
+                if (trapOrder.IsSatisfiedBy(candidate))
                 {
                     continue;
                 }
@@ -698,7 +700,7 @@ namespace GroundingGame.Stall
                     continue;
                 }
 
-                if (customer.Order.IsSatisfiedBy(item.ObjectId))
+                if (customer.Order.IsSatisfiedBy(item))
                 {
                     return true;
                 }
@@ -727,6 +729,13 @@ namespace GroundingGame.Stall
                 return;
             }
 
+            if (trapCorrected && order == trapOrder)
+            {
+                string anchor = knowledge.Find(order.requestedWord)?.hypothesis?.anchorObjectId;
+                if (!string.IsNullOrEmpty(anchor))
+                    Carryable.RestockIfMissing(item => item != null && item.ObjectId == anchor && order.IsSatisfiedBy(item));
+            }
+            Carryable.RestockIfMissing(order.IsSatisfiedBy);
             GameObject instance = Instantiate(customerPrefab, spawnPoint.position, spawnPoint.rotation);
             var customer = instance.GetComponent<Customer>();
             if (customer == null)
@@ -742,6 +751,7 @@ namespace GroundingGame.Stall
             Vector3 exit = exitPoint != null ? exitPoint.position : spawnPoint.position;
 
             customer.Assign(order, queuePosition, exit, currentShift.patienceMultiplier);
+            customer.AwaitingModel = AwaitingModel;
             customer.PatienceExpired += OnCustomerPatienceExpired;
             customer.Departed += OnCustomerDeparted;
 
@@ -773,6 +783,15 @@ namespace GroundingGame.Stall
             }
         }
 
+        private void RestockOpenOrders()
+        {
+            foreach (Customer customer in activeCustomers)
+            {
+                if (IsPresentForOrder(customer) && customer.Order != null)
+                    Carryable.RestockIfMissing(customer.Order.IsSatisfiedBy);
+            }
+        }
+
         private void OnCustomerDeparted(Customer customer)
         {
             customer.PatienceExpired -= OnCustomerPatienceExpired;
@@ -800,11 +819,6 @@ namespace GroundingGame.Stall
                 return;
             }
 
-            if (metrics != null)
-            {
-                metrics.RecordLatency(attempt.latencySeconds);
-            }
-
             Customer customer = attempt.recipient;
             if (ReferenceEquals(customer, null))
             {
@@ -827,17 +841,7 @@ namespace GroundingGame.Stall
                 return;
             }
 
-            bool correct = customer.Order != null && customer.Order.IsSatisfiedBy(attempt.item.ObjectId);
-
-            if (!correct && activeCustomers.Exists(other => other != customer &&
-                other != null && other.Phase == CustomerPhase.Waiting &&
-                other.Order != null && other.Order.IsSatisfiedBy(attempt.item.ObjectId)))
-            {
-                RaiseNotice("That item matches another order. Check the customer number and try again.");
-                companion.ReturnCarriedHome();
-                companion.ReturnToFollow();
-                return;
-            }
+            bool correct = customer.Order != null && customer.Order.IsSatisfiedBy(attempt.item);
 
             if (metrics != null)
             {
@@ -851,7 +855,21 @@ namespace GroundingGame.Stall
             }
             else
             {
-                ConsequenceEvent consequence = RejectDelivery(customer, attempt);
+                bool wrongOrder = activeCustomers.Exists(other => other != customer && IsPresentForOrder(other) &&
+                    other.Order != null && other.Order.IsSatisfiedBy(attempt.item)) ||
+                    (attempt.guess?.kind == GuessKind.ExactMapping && !string.IsNullOrEmpty(attempt.word) &&
+                    customer.Order != null && !string.Equals(attempt.word, customer.Order.requestedWord, StringComparison.OrdinalIgnoreCase));
+                ConsequenceEvent consequence = null;
+                if (wrongOrder)
+                {
+                    companion.ReturnCarriedHome();
+                    companion.Sulk();
+                    RaiseNotice("Not what this customer ordered. Check the word and customer number; Zib's vocabulary hasn't changed.");
+                }
+                else
+                {
+                    consequence = RejectDelivery(customer, attempt);
+                }
                 DeliveryJudged?.Invoke(attempt, customer, false, consequence);
             }
         }
@@ -878,6 +896,7 @@ namespace GroundingGame.Stall
                 knowledge.RecordTest(word, true);
             }
 
+            customer.Serve();
             if (item.Carryable != null)
             {
                 item.Carryable.Consume();
@@ -909,7 +928,6 @@ namespace GroundingGame.Stall
                 CustomerResolved(customer, true);
             }
 
-            customer.Serve();
             RequestSave();
         }
 
@@ -920,11 +938,6 @@ namespace GroundingGame.Stall
             if (customer != null)
             {
                 customer.ReactToMistake();
-            }
-
-            if (metrics != null)
-            {
-                metrics.misinterpretations++;
             }
 
             if (knowledge != null && !string.IsNullOrEmpty(attempt.word))
@@ -970,14 +983,10 @@ namespace GroundingGame.Stall
                     companion.ReturnCarriedHome();
                 }
 
+                companion.Sulk();
                 if (attempt.guess != null && attempt.guess.kind == GuessKind.Overgeneralized)
                 {
-                    companion.SayInstruction($"I picked the {item.DisplayName} because it matched what I learned for \"{attempt.word}\". Point at the one you meant.",
-                        SpeechTone.Overreach, attempt.word);
-                }
-                else
-                {
-                    companion.Sulk();
+                    companion.Hint($"I picked the {item.DisplayName} because it matched what I learned for \"{attempt.word}\". Point at the one you meant.");
                 }
             }
 
@@ -1012,7 +1021,7 @@ namespace GroundingGame.Stall
                     continue;
                 }
 
-                if (customer.Order != null && customer.Order.IsSatisfiedBy(item.ObjectId))
+                if (customer.Order != null && customer.Order.IsSatisfiedBy(item))
                 {
                     AcceptDelivery(customer, item, null, false);
                     return true;
@@ -1087,11 +1096,19 @@ namespace GroundingGame.Stall
                 creditsEarned = profile != null ? profile.credits - creditsAtShiftStart : 0,
                 ordersServed = metrics != null ? metrics.ordersServed : 0,
                 ordersFailed = metrics != null ? metrics.ordersFailed : 0,
-                wordsTaughtDuringShift = (knowledge != null ? knowledge.Count : 0) - wordsTaughtAtShiftStart,
+                wordsTaughtDuringShift = metrics != null ? metrics.wordsTaught : 0,
                 vocabularySizeAtEnd = knowledge != null ? knowledge.Count : 0,
                 accuracy = metrics != null ? metrics.Accuracy : 0f,
                 errorRate = metrics != null ? metrics.ErrorRate : 0f,
                 medianLatency = metrics != null ? metrics.MedianLatency : 0f,
+                judgedAttempts = metrics?.JudgedAttempts ?? 0,
+                correctionsPerAttempt = metrics?.CorrectionsPerAttempt ?? 0f,
+                typedHits = metrics?.typedHits ?? 0,
+                typedMisses = metrics?.typedMisses ?? 0,
+                typedRequests = metrics?.typedRequests ?? 0,
+                typedFallbacks = metrics?.typedFallbacks ?? 0,
+                typedTimeouts = metrics?.typedTimeouts ?? 0,
+                medianInterpretSeconds = metrics?.MedianInterpretLatency ?? 0f,
                 completedUtcTicks = DateTime.UtcNow.Ticks,
                 flags = FeatureFlags.Snapshot(),
                 flagsChangedMidShift = FeatureFlags.Version != flagVersionAtShiftStart,

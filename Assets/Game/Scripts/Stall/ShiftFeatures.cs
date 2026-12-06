@@ -1,4 +1,5 @@
 using GroundingGame.Knowledge;
+using GroundingGame.World;
 
 namespace GroundingGame.Stall
 {
@@ -49,6 +50,12 @@ namespace GroundingGame.Stall
             }
 
             return axis == GeneralizationAxis.Color ? "color" : "size";
+        }
+
+        public static bool Matches(string word, ObjectDescriptor descriptor)
+        {
+            return descriptor != null && TryGetAxis(word, out GeneralizationAxis axis) &&
+                string.Equals(descriptor.DescribeAxis(axis), word.Trim(), System.StringComparison.OrdinalIgnoreCase);
         }
 
         public static string TargetWordForSelection(string sizeWord, string colorWord)

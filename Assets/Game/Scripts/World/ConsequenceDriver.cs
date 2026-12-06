@@ -164,12 +164,14 @@ namespace GroundingGame.World
 
             for (float time = 0f; time < 1.6f; time += Time.deltaTime)
             {
+                if (subject.Carryable != null && subject.Carryable.IsHeld) yield break;
                 float k = time / 1.6f;
                 Vector3 position = Vector3.Lerp(start, target, k);
                 position.y = start.y + Mathf.Abs(Mathf.Sin(time * 14f)) * 0.35f;
                 subject.transform.position = position;
                 yield return null;
             }
+            if (subject.Carryable != null && !subject.Carryable.IsHeld) subject.Carryable.Consume();
         }
     }
 }

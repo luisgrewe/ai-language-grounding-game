@@ -80,6 +80,7 @@ namespace GroundingGame.Knowledge
                 if (existing.hypothesis.anchorObjectId == objectId ||
                     existing.hypothesis.positiveExamples.Contains(objectId))
                 {
+                    if (existing.hypothesis.negativeExamples.Remove(objectId)) RaiseChanged();
                     return new TeachReport { outcome = TeachOutcome.AlreadyKnown, entry = existing };
                 }
 
@@ -111,6 +112,23 @@ namespace GroundingGame.Knowledge
 
             RaiseChanged();
             return new TeachReport { outcome = TeachOutcome.NewWord, entry = entry };
+        }
+
+        public TeachReport TeachFeature(string word, string objectId, ObjectDescriptor descriptor, GeneralizationAxis axis)
+        {
+            TeachReport report = Teach(word, objectId, descriptor);
+            if (report == null) return null;
+            ConceptHypothesis belief = report.entry.hypothesis;
+            if (belief.anchorDescriptor == null || belief.anchorDescriptor.DescribeAxis(axis) != descriptor.DescribeAxis(axis))
+            {
+                // An earlier shift may have taught this label as the name of a completely different thing.
+                belief.anchorObjectId = objectId;
+                belief.anchorDescriptor = descriptor.Clone();
+                belief.positiveExamples.RemoveAll(id => id == objectId ||
+                    DescriptorLookup?.Invoke(id)?.DescribeAxis(axis) != descriptor.DescribeAxis(axis));
+            }
+            StageBelief(word, axis, true);
+            return report;
         }
 
         /// <summary>
@@ -242,6 +260,7 @@ namespace GroundingGame.Knowledge
             {
                 hypothesis.anchorObjectId = intendedObjectId;
                 hypothesis.anchorDescriptor = intendedDescriptor.Clone();
+                hypothesis.negativeExamples.Remove(intendedObjectId);
 
                 // Re-pick an axis that is still consistent with everything the player has rejected.
                 if (!hypothesis.axisLocked || !IsAxisConsistentWithNegatives(hypothesis, hypothesis.axis))

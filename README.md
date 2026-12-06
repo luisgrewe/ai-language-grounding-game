@@ -12,7 +12,7 @@ Product name in builds: **Stall 7**. Scene: `ColonyMarket`.
 | OS | Developed on macOS. Local Ollama scripts assume a Unix shell. |
 | Optional AI | [Ollama](https://ollama.com/) for natural-language color/size teaching, free-text orders, and flavour |
 
-Without Ollama, the game still plays: **T** opens the three-field selector. Free-text (**F2**) falls back to simple templates when the LLM is offline; flavour needs Ollama. In Shift 2, single-word color/size teaching with **E** works offline, while natural-language color/size phrases need Ollama and player confirmation. The **T** selector separates learned Size and Color words; for example, blue appears under Color.
+Without Ollama, the same shifts, word blocks, corrections, and scoring still work. **F2** uses templates while the model is loading or offline. A typed order is always a draft: review the word, color, and recipient before pressing **Enter**. Generated dialogue and diary pages are labelled separately from their local fallbacks.
 
 ## Open & play
 
@@ -24,20 +24,27 @@ On the bootstrap object you can toggle `useLocalLlm`, set `ollamaModel`, and fli
 
 ## Before you play — local AI backends
 
-Start these from a **Terminal** in the **project root**. Unity does not launch them for you.
+Run Ollama on the **same computer as the Editor or standalone player**. Unity does not launch a server or download weights. No server is needed on a machine used only to edit the project.
 
 ### Ollama (free-text / LLM)
 
 Unity talks to `http://localhost:11434`.
 
 1. Install [Ollama](https://ollama.com/) if needed.
-2. `ollama serve`
-3. Once: `ollama pull qwen3:4b`  
-   That is the model the game uses. It is already the fast one for Zib's lines.
+2. Start the Ollama app, or run `ollama serve` if it isn't already listening.
+3. Once: `ollama pull qwen3:4b` (or set the bootstrap's model to the exact installed tag).
 
-Check: `curl http://localhost:11434/api/tags`
+Check: `ollama list` should include that tag. On Windows, `curl.exe http://localhost:11434/api/tags` checks the endpoint Unity uses.
 
-**T** (structured selector) works with the LLM off or offline. **F2** (type an order) uses rules first for simple sentences (e.g. “bring the customer a lamp” → lamp), then the LLM with a hard ~10s timeout if needed.
+**T** opens the word blocks without a model call. **F2** asks a ready model for a structured interpretation, with a 10-second deadline; on a timeout or unusable reply the selector shows what the templates could recover. The model does not see the customer's answer key. It can propose handling for delicate stock, but the player confirms and Unity validates the action. Customer patience does not drain while an order, teaching phrase, or care suggestion is waiting for inference.
+
+### Play one feature order
+
+When a Shift 2 customer asks for **something blue**, point at the **blue crate**, press **E**, type `blue` and press **Enter**. With Ollama ready, try `This crate is blue` instead: confirm the proposed **color** before it enters memory. Pointing at a red item and typing `blue` is rejected without changing memory. **Tab** lets you inspect the belief. Press **T**: leave Size at **ANY**, choose **BLUE** under Color and the waiting customer, then **Enter**. Or press **F2** and type `bring customer one something blue`; review before sending.
+
+A customer asking for **small** accepts any small item, not just the small shard. A requested item is replenished if the last match was sold. **R** interrupts a wrong guess; point at the intended example and press **E**, then retry with **T**. **Esc** on a clarification or care choice cancels rather than choosing an answer. Success triggers Gloating and a wrong delivery triggers Sulking.
+
+At shift end the ledger appears immediately. Accuracy is correct **judged assistant deliveries** divided by all judged assistant deliveries; cancellations, player handovers, and timeouts aren't successes. Time to mark an item is separate from typed-order interpretation time. With flavour enabled, Zib's diary shows a local draft, then a model-written review if it passes the checks in time. Continuing never waits for Ollama. The next shift clears shift counters, not vocabulary or history.
 
 ## Controls
 
@@ -52,7 +59,7 @@ Check: `curl http://localhost:11434/api/tags`
 | **Enter** | Confirm |
 | **R** | Interrupt / correct a wrong guess |
 | **Tab** | Vocabulary / beliefs |
-| **F3** | Brain view (what the model was asked / answered) |
+| **F3** | Brain view (model status, request and answer); **F5** there retries a missing model or offline server |
 | **Esc** | Cancel prompt / abort hung free-text understand / pause |
 
 Hints also appear on the order panel and in the pause menu.
@@ -78,8 +85,8 @@ Flavour can also be toggled in the pause menu. Flags are logged per shift for pl
 ## Dev notes
 
 - **EditMode tests:** Window → General → Test Runner → EditMode.
-- **Smoke gate:** build the player, then run with `-ggsmoke` (log ends with `[Smoke] N passed, M failed`). Uses the real save under `~/Library/Application Support/Stall 7 Team/Stall 7/` — back that folder up first.
-- **Live LLM checks:** `-gglive` (not part of the smoke gate).
+- **Offline smoke gate:** build the desktop player and run with `-ggsmoke` (on Windows, for example `.\Stall7.exe -ggsmoke -logFile smoke.log`). Includes real keyboard input, navigation, corrections, all five Shift 2 orders, and debrief. The log ends with `[Smoke] N passed, M failed`. Run again with `-ggsmokereload` to check persistence. These modes use the separate `validation-smoke` profile, never the player's normal save.
+- **Live Ollama checks:** run the same player with `-gglive -logFile live.log` on the model machine. The `[Live]` report checks invented words, recipient, color-only orders, a blue teaching phrase, and an actual three-bullet model review for a fixed shift. A missing model or failed semantic check exits nonzero. Live checks and UI audits use a separate validation profile.
 
 ## Docs
 

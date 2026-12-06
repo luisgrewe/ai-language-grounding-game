@@ -488,6 +488,9 @@ namespace GroundingGame.Flavour
             string toneHint;
             switch (mood)
             {
+                case "untested":
+                    toneHint = "No assistant delivery was judged. Do not claim measured accuracy or a confidence gap.";
+                    break;
                 case "sulky":
                     toneHint = "Tone: sulky — wounded pride, still convinced you were nearly right.";
                     break;

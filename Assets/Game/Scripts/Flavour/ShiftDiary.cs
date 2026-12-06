@@ -150,6 +150,7 @@ namespace GroundingGame.Flavour
         public int bluffs;
         public int bluffsCaught;
         public float accuracy;
+        public bool evaluated = true;
         public float claimedConfidence;
         public float overconfidenceGap;
         public readonly List<string> taughtWords = new List<string>();
@@ -161,6 +162,7 @@ namespace GroundingGame.Flavour
         /// <summary>triumphant / sulky / robbed — from accuracy and the overconfidence gap.</summary>
         public string MoodKey()
         {
+            if (!evaluated) return "untested";
             if (accuracy >= 75f && overconfidenceGap < 15f)
             {
                 return "triumphant";
@@ -186,6 +188,7 @@ namespace GroundingGame.Flavour
 
         public string MoodTag()
         {
+            if (!evaluated) return "mood · still learning";
             switch (MoodKey())
             {
                 case "sulky": return "mood · sulky";
@@ -248,9 +251,9 @@ namespace GroundingGame.Flavour
                 .Append(",\"asks\":").Append(clarificationsAsked)
                 .Append(",\"bluffs\":").Append(bluffs)
                 .Append(",\"bluffs_caught\":").Append(bluffsCaught)
-                .Append(",\"accuracy\":").Append(Mathf.RoundToInt(accuracy))
+                .Append(",\"accuracy\":").Append(evaluated ? Mathf.RoundToInt(accuracy).ToString(CultureInfo.InvariantCulture) : "null")
                 .Append(",\"claimed\":").Append(Mathf.RoundToInt(claimedConfidence))
-                .Append(",\"gap\":").Append(Mathf.RoundToInt(overconfidenceGap))
+                .Append(",\"gap\":").Append(evaluated ? Mathf.RoundToInt(overconfidenceGap).ToString(CultureInfo.InvariantCulture) : "null")
                 .Append(",\"mood\":\"").Append(MoodKey()).Append('"')
                 .Append(",\"words\":[");
             for (int i = 0; i < taughtWords.Count; i++)
@@ -571,6 +574,7 @@ namespace GroundingGame.Flavour
             {
                 return null;
             }
+            if (ShiftFeatures.IsFeatureWord(customer.Order.requestedWord)) return "any " + customer.Order.requestedWord + " item";
 
             string[] ids = customer.Order.acceptableObjectIds;
             for (int i = 0; i < ids.Length; i++)
@@ -628,7 +632,13 @@ namespace GroundingGame.Flavour
         /// </summary>
         public void FinalizeShift(ShiftRecord record)
         {
-            FlushPending(false);
+            // The player is waiting for this page now, not for shelf chatter from the finished shift.
+            flavour?.CancelAll();
+            if (pending != null)
+            {
+                pending.entry = pending.PunchLine();
+                pending = null;
+            }
             if (record != null)
             {
                 record.mistakes = log.mistakes.Count;
@@ -643,11 +653,12 @@ namespace GroundingGame.Flavour
             }
 
             page.generating = true;
+            DiaryPage writing = page;
             flavour.Generate(
                 AlienPrompts.DiaryEnding(record.shiftNumber, facts, page.entries, 3, 3),
                 EndingWaitSeconds,
-                () => page.title,
-                ApplyEnding);
+                () => writing.title,
+                line => { if (page == writing) ApplyEnding(line); });
         }
 
         public void WhenReady(Action ready)
@@ -657,7 +668,7 @@ namespace GroundingGame.Flavour
                 return;
             }
 
-            if (page != null && page.generated)
+            if (page != null && !page.generating)
             {
                 ready();
                 return;
@@ -719,6 +730,7 @@ namespace GroundingGame.Flavour
                 bluffs = record != null ? record.bluffs : companion != null && companion.Bluffs != null ? companion.Bluffs.Count : 0,
                 bluffsCaught = record != null ? record.bluffsCaught : companion != null && companion.Bluffs != null ? companion.Bluffs.Caught : 0,
                 accuracy = record != null ? record.accuracy : metrics != null ? metrics.Accuracy : 0f,
+                evaluated = record != null ? record.judgedAttempts > 0 : metrics != null && metrics.JudgedAttempts > 0,
                 claimedConfidence = record != null ? record.selfReportedConfidence : companion != null && companion.Confidence != null ? companion.Confidence.SelfReportedOverall : 0f,
                 overconfidenceGap = record != null ? record.overconfidenceGap : companion != null && companion.Confidence != null ? companion.Confidence.OverconfidenceGap : 0f
             };
@@ -796,6 +808,7 @@ namespace GroundingGame.Flavour
 
         private static string TemplateHeadline(DiaryFacts source, string mood)
         {
+            if (!source.evaluated) return "Still waiting for my test";
             switch (mood)
             {
                 case "sulky":
@@ -809,6 +822,7 @@ namespace GroundingGame.Flavour
 
         private static string TemplateCloser(DiaryFacts source, string mood)
         {
+            if (!source.evaluated) return "Nobody tested a delivery of mine this shift. My confidence is not a score.";
             int accuracy = Mathf.RoundToInt(source.accuracy);
             int claimed = Mathf.RoundToInt(source.claimedConfidence);
             switch (mood)

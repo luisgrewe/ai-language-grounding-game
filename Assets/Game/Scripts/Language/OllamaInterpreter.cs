@@ -23,11 +23,13 @@ namespace GroundingGame.Language
             new[] { "pass customer 3 the yellow wib", "{\"is_delivery\":true,\"target\":\"wib\",\"any_target\":false,\"color\":\"yellow\",\"slot\":3}" },
             new[] { "mug", "{\"is_delivery\":true,\"target\":\"mug\",\"any_target\":false,\"color\":\"\",\"slot\":0}" },
             new[] { "give the second customer any item that is red", "{\"is_delivery\":true,\"target\":\"\",\"any_target\":true,\"color\":\"red\",\"slot\":2}" },
+            new[] { "bring customer two a small blue one", "{\"is_delivery\":true,\"target\":\"small\",\"any_target\":false,\"color\":\"blue\",\"slot\":2}" },
             new[] { "why is the sky dark?", "{\"is_delivery\":false,\"target\":\"\",\"any_target\":false,\"color\":\"\",\"slot\":0}" }
         };
 
         private OllamaService service;
         private LlmHandle pending;
+        private int requestVersion;
         private int slotCount = 3;
         private string schemaJson;
         private string systemPrompt;
@@ -87,10 +89,10 @@ namespace GroundingGame.Language
         /// <summary>One known order after loading, so a model that cannot do the job is named in the log.</summary>
         private void Probe()
         {
-            service.Submit(LlmLane.Instruction, "parse probe", "/api/chat", BuildChatBody("fetch the lamp"), 30f, result =>
+            service.Submit(LlmLane.Background, "parse probe", "/api/chat", BuildChatBody("fetch the lamp"), 10f, result =>
             {
                 bool understood = result.ok &&
-                                  OllamaReplyParser.ParseExtraction(result.content, "fetch the lamp", slotCount).IsActionable;
+                                  OllamaReplyParser.ParsePlayerOrder(result.content, "fetch the lamp", slotCount).targetWord == "lamp";
                 if (understood)
                 {
                     Debug.Log(string.Format("[OllamaInterpreter] {0} parses orders ({1:0.00}s).", Model, result.seconds));
@@ -134,9 +136,11 @@ namespace GroundingGame.Language
             }
 
             // A little slack so the instruction controller's own timeout is what the player sees.
+            int version = requestVersion;
             pending = service.Submit(LlmLane.Instruction, "parse order", "/api/chat", BuildChatBody(text),
                 Mathf.Min(timeoutSeconds, 10f) + 1f, result =>
             {
+                if (version != requestVersion) return;
                 pending = null;
                 if (result.preempted || result.error == "cancelled")
                 {
@@ -144,7 +148,7 @@ namespace GroundingGame.Language
                 }
 
                 ActionProposal proposal = result.ok
-                    ? OllamaReplyParser.ParseExtraction(result.content, text, slotCount)
+                    ? OllamaReplyParser.ParsePlayerOrder(result.content, text, slotCount)
                     : ActionProposal.Failed(text, result.timedOut
                         ? InterpretFailure.TimedOut
                         : InterpretFailure.BackendUnavailable);
@@ -169,6 +173,7 @@ namespace GroundingGame.Language
 
         public void Cancel()
         {
+            requestVersion++;
             if (pending == null || service == null)
             {
                 pending = null;
@@ -200,7 +205,8 @@ namespace GroundingGame.Language
                    "you never decide what a word refers to.\n" +
                    "- is_delivery: true only if the player asks for an item to be fetched, brought, given or delivered.\n" +
                    "- target: the item word or phrase the player used, lowercase, without articles, without the color and " +
-                   "without the customer. Copy unknown or invented words exactly. Use \"\" when the item is left open.\n" +
+                   "without the customer. Copy unknown or invented words exactly. For a size-only request such as " +
+                   "\"something small\", copy small or large as the target and set any_target false. Otherwise use \"\" when the item is left open.\n" +
                    "- any_target: true only if the player leaves the item open (anything, whatever, something, any item).\n" +
                    "- color: an allowed color only if the player names it, otherwise \"\". Allowed: " +
                    string.Join(", ", ColorNames()) + ".\n" +

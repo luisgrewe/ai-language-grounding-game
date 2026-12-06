@@ -58,7 +58,7 @@ namespace GroundingGame.Companion
         {
             get
             {
-                if (metrics.instructionsIssued == 0)
+                if (metrics.JudgedAttempts == 0)
                 {
                     return "not yet evaluated";
                 }

@@ -2,6 +2,7 @@ using System;
 using GroundingGame.Companion;
 using GroundingGame.Core;
 using GroundingGame.Knowledge;
+using GroundingGame.Stall;
 using GroundingGame.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -24,6 +25,7 @@ namespace GroundingGame.Teaching
         public string PendingWord { get; private set; }
 
         public InteractableObject WrongItem { get; private set; }
+        public StallController Stall { private get; set; }
 
         public event Action<string, InteractableObject> CorrectionStarted;
 
@@ -56,6 +58,7 @@ namespace GroundingGame.Teaching
 
             if (HasPending && keyboard.escapeKey.wasPressedThisFrame)
             {
+                InputGate.ConsumeFrame();
                 Dismiss();
             }
             else if (keyboard.rKey.wasPressedThisFrame && companion != null && companion.IsBusy)
@@ -110,6 +113,12 @@ namespace GroundingGame.Teaching
             }
 
             string word = PendingWord;
+            if (Stall != null && ShiftFeatures.IsFeatureShift(Stall.CurrentShift) &&
+                ShiftFeatures.IsFeatureWord(word) && !ShiftFeatures.Matches(word, intended.Descriptor))
+            {
+                companion?.SayInstruction("That example isn't " + word + ". Point at any " + word + " item and press E.");
+                return;
+            }
             string wrongId = WrongItem != null ? WrongItem.ObjectId : null;
 
             TeachReport report = knowledge.Correct(word, wrongId, intended.ObjectId, intended.Descriptor);

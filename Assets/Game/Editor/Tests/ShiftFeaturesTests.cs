@@ -105,6 +105,8 @@ namespace GroundingGame.EditorTests
                 out axis,
                 out reason));
             StringAssert.Contains("doesn't match", reason);
+            Assert.IsFalse(TeachingPhraseInterpreter.TryParse("{\"feature_word\":\"red\"}",
+                "This is not red.", redCube, out word, out axis, out reason));
         }
 
         [Test]
@@ -136,6 +138,7 @@ namespace GroundingGame.EditorTests
                 {
                     features.Add(entry.Word);
                 }
+
                 else
                 {
                     objects.Add(entry.Word);
@@ -146,6 +149,33 @@ namespace GroundingGame.EditorTests
             CollectionAssert.Contains(objects, "lamp");
             CollectionAssert.DoesNotContain(objects, "large");
             CollectionAssert.DoesNotContain(features, "lamp");
+        }
+
+        [Test]
+        public void AFeatureOrderAcceptsAnotherMatchingExampleButANounStillNeedsItsObject()
+        {
+            var order = UnityEngine.ScriptableObject.CreateInstance<OrderDefinition>();
+            var shelf = new UnityEngine.GameObject("Alternative example");
+            try
+            {
+                var item = shelf.AddComponent<InteractableObject>();
+                item.Configure("sample", "sample", new ObjectDescriptor(ColorTag.Blue, ShapeTag.Sphere,
+                    SizeTag.Small, CategoryTag.Produce, 0f), null, HazardTags.None, null);
+                order.acceptableObjectIds = new[] { "crate_blue" };
+                order.requestedWord = "blue";
+                Assert.IsTrue(order.IsSatisfiedBy(item));
+                order.requestedWord = "small";
+                Assert.IsTrue(order.IsSatisfiedBy(item));
+                order.requestedWord = "large";
+                Assert.IsFalse(order.IsSatisfiedBy(item));
+                order.requestedWord = "crate";
+                Assert.IsFalse(order.IsSatisfiedBy(item));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(shelf);
+                UnityEngine.Object.DestroyImmediate(order);
+            }
         }
 
         private static ShiftDefinition ScriptableObjectShift(int number)

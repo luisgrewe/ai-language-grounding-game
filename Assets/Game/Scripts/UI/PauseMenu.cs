@@ -31,6 +31,7 @@ namespace GroundingGame.UI
         private TextMeshProUGUI flagsLabel;
 
         private bool open;
+        private float resumeTimeScale;
 
         public bool IsOpen { get { return open; } }
 
@@ -145,7 +146,7 @@ namespace GroundingGame.UI
             TextMeshProUGUI hint = UiFactory.Label(
                 card,
                 "Hint",
-                "WASD move    E teach    T send the assistant    TAB beliefs    F3 its mind\nLeft click pick up and hand over    Escape pause",
+                "WASD move    E teach    T word blocks    F2 type    R correct\nTab beliefs    F3 its mind    Left click pick up / hand over    Esc pause",
                 UiTheme.SizeTiny,
                 TextAlignmentOptions.Center,
                 UiTheme.Faint);
@@ -170,7 +171,8 @@ namespace GroundingGame.UI
             }
 
             // Escape belongs to the open prompt or the pending correction first.
-            bool claimedElsewhere = InputGate.UiCaptured || (ctx != null && ctx.Verdict != null && ctx.Verdict.HasPending);
+            bool claimedElsewhere = InputGate.UiCaptured || ctx?.Verdict?.HasPending == true ||
+                ctx?.Instruct?.IsInterpreting == true || ctx?.Care?.IsThinking == true;
             if (!claimedElsewhere)
             {
                 Open();
@@ -185,6 +187,8 @@ namespace GroundingGame.UI
             }
 
             open = true;
+            resumeTimeScale = Time.timeScale;
+            Time.timeScale = 0f;
             InputGate.Capture();
             RefreshLabels();
 
@@ -201,6 +205,7 @@ namespace GroundingGame.UI
             }
 
             open = false;
+            Time.timeScale = resumeTimeScale;
             InputGate.Release();
             backdrop.gameObject.SetActive(false);
 
@@ -212,7 +217,8 @@ namespace GroundingGame.UI
 
         private void ToggleFreshMemory()
         {
-            SessionOptions.FreshMemory = !SessionOptions.FreshMemory;
+            ctx.Profile.freshMemoryNextSession = !ctx.Profile.freshMemoryNextSession;
+            ctx.Save.MarkDirty();
             RefreshLabels();
             UiTween.Punch(freshChip.transform, 1.06f, 0.18f);
         }
@@ -272,12 +278,13 @@ namespace GroundingGame.UI
 
             if (freshLabel != null)
             {
-                freshLabel.text = SessionOptions.FreshMemory
+                bool fresh = ctx?.Profile != null && ctx.Profile.freshMemoryNextSession;
+                freshLabel.text = fresh
                     ? "next session: alien starts with no words  [ON]"
                     : "next session: alien keeps what it learned  [OFF]";
 
-                freshLabel.color = SessionOptions.FreshMemory ? UiTheme.Violet : UiTheme.Dim;
-                freshChip.color = (SessionOptions.FreshMemory ? UiTheme.Violet : UiTheme.Ink).Translucent(0.1f);
+                freshLabel.color = fresh ? UiTheme.Violet : UiTheme.Dim;
+                freshChip.color = (fresh ? UiTheme.Violet : UiTheme.Ink).Translucent(0.1f);
             }
 
             if (profileLabel == null || ctx == null || ctx.Profile == null)

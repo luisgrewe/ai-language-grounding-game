@@ -27,6 +27,19 @@ namespace GroundingGame.Persistence
         private bool dirty;
         private float dirtyAt;
         private float sessionStartTime;
+        private bool freshValidationRun;
+
+        private void Awake()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-ggsmokereload") >= 0) slotName = "validation-smoke";
+            else if (Array.IndexOf(args, "-ggsmoke") >= 0) { slotName = "validation-smoke"; freshValidationRun = true; }
+            else if (Array.IndexOf(args, "-gglive") >= 0 || Array.IndexOf(args, "-gguiaudit") >= 0)
+            {
+                slotName = "validation-check";
+                freshValidationRun = true;
+            }
+        }
 
         public PlayerProfile Profile { get { return profile; } }
 
@@ -59,7 +72,7 @@ namespace GroundingGame.Persistence
         {
             string path = PathForSlot(slotName);
 
-            if (File.Exists(path))
+            if (!freshValidationRun && File.Exists(path))
             {
                 try
                 {
@@ -73,6 +86,7 @@ namespace GroundingGame.Persistence
                 }
             }
 
+            freshValidationRun = false;
             if (profile == null)
             {
                 profile = PlayerProfile.CreateNew(slotName);
@@ -80,7 +94,7 @@ namespace GroundingGame.Persistence
 
             Migrate(profile);
 
-            if (SessionOptions.FreshMemory)
+            if (SessionOptions.FreshMemory || profile.freshMemoryNextSession)
             {
                 profile.ForgetVocabulary();
             }
@@ -150,8 +164,6 @@ namespace GroundingGame.Persistence
                 return;
             }
 
-            dirty = false;
-
             if (knowledge != null)
             {
                 profile.vocabulary = knowledge.Export();
@@ -173,14 +185,15 @@ namespace GroundingGame.Persistence
 
                 if (File.Exists(path))
                 {
-                    File.Delete(path);
+                    File.Replace(temp, path, null);
                 }
-
-                File.Move(temp, path);
+                else File.Move(temp, path);
+                dirty = false;
             }
             catch (Exception e)
             {
                 Debug.LogError("[SaveSystem] Save failed: " + e.Message);
+                MarkDirty();
             }
         }
 

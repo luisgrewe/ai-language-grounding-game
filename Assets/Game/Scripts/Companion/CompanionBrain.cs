@@ -16,7 +16,6 @@ namespace GroundingGame.Companion
         public string word;
         public InteractableObject item;
         public GuessResult guess;
-        public float latencySeconds;
         public Customer recipient;
         public InputSource source;
     }
@@ -240,6 +239,7 @@ namespace GroundingGame.Companion
 
         /// <summary>Want-board slot number for a customer (1-based), when the stall is wired.</summary>
         public Func<Customer, int> CustomerSlot { get; set; }
+        public Func<bool> CounterCrowded { get; set; }
 
         public int CurrentShift { get { return ShiftNumber != null ? ShiftNumber() : 1; } }
 
@@ -433,6 +433,7 @@ namespace GroundingGame.Companion
                         route = SpeechRoute.Hud,
                         facts = new SpeechFacts { word = word }
                     });
+                    EnterListening();
                     ClarificationNeeded(ask);
                     return null;
                 }
@@ -560,12 +561,13 @@ namespace GroundingGame.Companion
 
             if (guess.target == null)
             {
+                Hint(guess.spokenReason);
                 ClearTarget();
                 Fsm.Change(new FollowState());
                 return guess;
             }
 
-            if (recipient != null)
+            if (recipient != null && guess.kind != GuessKind.ExactMapping)
             {
                 var missingDetails = new System.Collections.Generic.List<string>();
                 if (string.IsNullOrEmpty(word))
@@ -947,12 +949,20 @@ namespace GroundingGame.Companion
         {
             if (!Fsm.IsIn<ListeningState>())
             {
+                if (IsBusy)
+                {
+                    Hint("Previous order interrupted. Nothing was handed over.");
+                    ClearTarget();
+                    ReturnCarriedHome();
+                }
                 Fsm.Change(new ListeningState());
             }
         }
 
         public void ReturnToFollow()
         {
+            waitingClarification = null;
+            ReturnCarriedHome();
             Fsm.Change(new FollowState());
         }
 
@@ -1117,19 +1127,15 @@ namespace GroundingGame.Companion
                 return;
             }
 
-            if (Carried != null && Carried != item)
-            {
-                ReturnCarriedHome();
-            }
-            else if (Carried == item)
+            if (Carried == item)
             {
                 Carried = null;
             }
-
-            if (Fsm.IsIn<FetchingState>() || Fsm.IsIn<DeliveringState>())
+            else if (!IsBusy || LastGuess?.target != item)
             {
-                Fsm.Change(new FollowState());
+                return;
             }
+            ReturnToFollow();
         }
 
         public void ClearCarried()

@@ -194,7 +194,7 @@ namespace GroundingGame.UI
             bool ready = customer.Phase == CustomerPhase.Waiting
                 && ctx.Carry != null
                 && ctx.Carry.Carried != null
-                && customer.Order.IsSatisfiedBy(ctx.Carry.Carried.ObjectId);
+                && customer.Order.IsSatisfiedBy(ctx.Carry.Carried);
 
             Color accent = ready ? UiTheme.Green : UiTheme.Amber;
             float pulse = ready ? 0.45f + 0.55f * Mathf.Sin(Time.unscaledTime * 5f) : 1f;

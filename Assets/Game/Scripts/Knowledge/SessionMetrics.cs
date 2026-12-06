@@ -39,14 +39,16 @@ namespace GroundingGame.Knowledge
         public int typedTimeouts;
         public List<float> interpretLatencies = new List<float>();
 
+        public int JudgedAttempts => structuredHits + structuredMisses + typedHits + typedMisses;
+
         public float ErrorRate
         {
-            get { return instructionsIssued == 0 ? 0f : 100f * misinterpretations / instructionsIssued; }
+            get { return JudgedAttempts == 0 ? 0f : 100f * (typedMisses + structuredMisses) / JudgedAttempts; }
         }
 
         public float Accuracy
         {
-            get { return instructionsIssued == 0 ? 0f : 100f * (instructionsIssued - misinterpretations) / instructionsIssued; }
+            get { return JudgedAttempts == 0 ? 0f : 100f * (typedHits + structuredHits) / JudgedAttempts; }
         }
 
         public float CorrectionsPerAttempt
@@ -107,6 +109,7 @@ namespace GroundingGame.Knowledge
 
         public void RecordOutcome(InputSource source, bool correct)
         {
+            if (!correct) misinterpretations++;
             bool typed = source == InputSource.Typed;
             if (correct)
             {

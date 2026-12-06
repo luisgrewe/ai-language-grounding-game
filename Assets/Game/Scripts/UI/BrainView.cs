@@ -133,6 +133,11 @@ namespace GroundingGame.UI
             {
                 Refresh();
             }
+            if (open && keyboard != null && keyboard.f5Key.wasPressedThisFrame &&
+                (ctx?.Ollama?.Status == LlmStatus.Offline || ctx?.Ollama?.Status == LlmStatus.ModelMissing))
+            {
+                ctx.Ollama.Recheck();
+            }
         }
 
         public void Toggle()
@@ -194,8 +199,8 @@ namespace GroundingGame.UI
             {
                 case LlmStatus.Ready: return "ready";
                 case LlmStatus.Checking: return "loading";
-                case LlmStatus.Offline: return "offline";
-                case LlmStatus.ModelMissing: return "model not installed";
+                case LlmStatus.Offline: return "offline - start Ollama, then F5 to retry";
+                case LlmStatus.ModelMissing: return "model not installed - pull this tag, then F5";
                 default: return "off";
             }
         }

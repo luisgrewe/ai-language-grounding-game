@@ -7,6 +7,36 @@ namespace GroundingGame.EditorTests
     public class KnowledgeBaseTests
     {
         [Test]
+        public void AConfirmedColorLessonRepairsAnOldNameAndSurvivesReload()
+        {
+            var knowledge = new KnowledgeBase(1);
+            var red = new ObjectDescriptor { color = ColorTag.Red };
+            var blue = new ObjectDescriptor { color = ColorTag.Blue };
+            knowledge.Teach("blue", "red_box", red);
+            knowledge.RejectExample("blue", "blue_lamp");
+            knowledge.TeachFeature("blue", "blue_lamp", blue, GeneralizationAxis.Color);
+
+            var restored = new KnowledgeBase(2);
+            restored.Import(knowledge.Export());
+            var belief = restored.Find("blue").hypothesis;
+            Assert.IsTrue(ConceptMatcher.Matches(belief, "blue_lamp", blue));
+            Assert.IsTrue(ConceptMatcher.Matches(belief, "unseen_blue_box", blue));
+            Assert.IsFalse(ConceptMatcher.Matches(belief, "red_box", red));
+        }
+
+        [Test]
+        public void CorrectingBackToARejectedExampleMakesItUsableAgain()
+        {
+            var knowledge = new KnowledgeBase(8);
+            var descriptor = new ObjectDescriptor { color = ColorTag.Blue };
+            knowledge.Teach("mip", "box", descriptor);
+            knowledge.RejectExample("mip", "box");
+            var correction = knowledge.Correct("mip", "lamp", "box", descriptor);
+            Assert.IsTrue(ConceptMatcher.Matches(correction.entry.hypothesis, "box", descriptor));
+            Assert.IsFalse(ConceptMatcher.Matches(correction.entry.hypothesis, "lamp", descriptor));
+        }
+
+        [Test]
         public void TeachingAnotherBerryAfterExactCorrectionKeepsBothBerriesAndExcludesRoundDecoys()
         {
             var knowledge = new KnowledgeBase(1);

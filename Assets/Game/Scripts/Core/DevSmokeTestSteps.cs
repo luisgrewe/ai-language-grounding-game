@@ -22,7 +22,7 @@ namespace GroundingGame.Core
         {
             yield return CheckSpeechIntents(ctx, stub);
             yield return CheckDiary(ctx, stub);
-            CheckAskAndBluff(ctx);
+            yield return CheckAskAndBluff(ctx);
             CheckCareMemory(ctx);
         }
 
@@ -174,7 +174,7 @@ namespace GroundingGame.Core
             };
             diary.Log.mistakes.Add(mistake);
             stub.ByLabel["diary entry"] = "{\"line\":\"Brought a large red ball for \\\"" + TestWord + "\\\" — classic overgeneralise.\"}";
-            stub.ByLabel["diary ending"] = "{\"title\":\"I was robbed\",\"entries\":[\"Brought a large red ball for \\\"" + TestWord + "\\\" — rude.\",\"Claimed 90% brilliance; universe paid 75%.\"]}";
+            stub.ByLabel["diary ending"] = "{\"title\":\"I was robbed\",\"entries\":[\"Brought a large red ball for \\\"" + TestWord + "\\\" — rude.\",\"Claimed 90% brilliance; universe paid 75%.\",\"I demand a recount.\"]}";
 
             var record = new ShiftRecord
             {
@@ -184,6 +184,7 @@ namespace GroundingGame.Core
                 wordsTaughtDuringShift = 1,
                 vocabularySizeAtEnd = ctx.Knowledge.Count,
                 accuracy = 75f,
+                judgedAttempts = 4,
                 selfReportedConfidence = 90f,
                 overconfidenceGap = 15f
             };
@@ -198,22 +199,26 @@ namespace GroundingGame.Core
                 yield return null;
             }
 
-            Check("flavour off leaves the debrief without a diary column", true);
-            FeatureFlags.Apply(new FlagSet());
+            Check("the checked model review replaces the draft", diary.Page.generated &&
+                diary.Page.title == "I was robbed" && diary.Page.entries.Count == 3);
             DebriefScreen debrief = Object.FindAnyObjectByType<DebriefScreen>();
             if (debrief != null)
             {
                 debrief.Show(record);
+                Check("the completed model page is visible beside the shift results", debrief.ShowsDiary);
+                debrief.Hide();
+                FeatureFlags.Apply(new FlagSet());
+                debrief.Show(record);
                 yield return null;
-                Check("with flavour off the diary page stays hidden", true);
-                debrief.Continue();
+                Check("with flavour off the diary page stays hidden", debrief.IsOpen && !debrief.ShowsDiary);
+                debrief.Hide();
             }
 
             stub.ByLabel.Remove("diary entry");
             stub.ByLabel.Remove("diary ending");
         }
 
-        private void CheckAskAndBluff(GameContext ctx)
+        private IEnumerator CheckAskAndBluff(GameContext ctx)
         {
             FeatureFlags.Apply(new FlagSet { askWhenUnsure = true });
             if (!ctx.Knowledge.Knows(TestWord))
@@ -228,6 +233,12 @@ namespace GroundingGame.Core
             System.Func<int> shift = ctx.Companion.ShiftNumber;
             ctx.Companion.ShiftNumber = () => 2;
 
+            ctx.Companion.BeginFetch(TestWord);
+            yield return PressKey(UnityEngine.InputSystem.Key.Escape);
+            Check("Esc dismisses a clarification without picking an axis or starting a fetch",
+                !ctx.Choices.IsOpen && !entry.hypothesis.axisLocked && !ctx.Companion.AwaitingClarification &&
+                ctx.Companion.Fsm.IsIn<Companion.FollowState>());
+
             bool asked = false;
             System.Action<Companion.ClarificationAsk> listen = ask =>
             {
@@ -237,6 +248,7 @@ namespace GroundingGame.Core
             ctx.Companion.ClarificationNeeded += listen;
             Companion.GuessResult paused = ctx.Companion.BeginFetch(TestWord);
             Check("ask-when-unsure pauses an unlocked word on shift 2", asked && paused == null);
+            ctx.Choices.Close();
             ctx.Companion.ClarificationNeeded -= listen;
             ctx.Companion.ReturnToFollow();
 

@@ -81,6 +81,11 @@ namespace GroundingGame.Teaching
             }
 
             HashSet<string> mentioned = MentionedFeatureWords(phrase);
+            if (ContainsWord(phrase, "not") || ContainsWord(phrase, "isn't") || ContainsWord(phrase, "never"))
+            {
+                reason = "To teach a property, point at an item that has it and name just that property.";
+                return false;
+            }
             if (mentioned.Count == 0)
             {
                 reason = "I couldn't find a supported color or size word. Try one at a time.";
@@ -106,7 +111,7 @@ namespace GroundingGame.Teaching
                 return false;
             }
 
-            if (!MatchesDescriptor(featureWord, axis, descriptor))
+            if (!ShiftFeatures.Matches(featureWord, descriptor))
             {
                 reason = "That item is " + GuessEvidence.Phrase(descriptor) +
                     ", so it doesn't match \"" + featureWord + "\". Point at a matching item or teach one word.";
@@ -146,17 +151,5 @@ namespace GroundingGame.Teaching
             return false;
         }
 
-        public static bool MatchesDescriptor(string word, GeneralizationAxis axis, ObjectDescriptor descriptor)
-        {
-            if (descriptor == null)
-            {
-                return false;
-            }
-
-            string value = axis == GeneralizationAxis.Color
-                ? descriptor.color.ToString()
-                : descriptor.size.ToString();
-            return string.Equals(value, word, StringComparison.OrdinalIgnoreCase);
-        }
     }
 }

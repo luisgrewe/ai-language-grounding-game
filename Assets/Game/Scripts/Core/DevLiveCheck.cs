@@ -21,6 +21,7 @@ namespace GroundingGame.Core
 
         private GameBootstrap bootstrap;
         private readonly StringBuilder report = new StringBuilder();
+        private int failedChecks;
 
         private void Start()
         {
@@ -37,7 +38,7 @@ namespace GroundingGame.Core
             var parser = ctx != null ? ctx.Interpreter as OllamaInterpreter : null;
 
             float deadline = Time.realtimeSinceStartup + 150f;
-            while (ollama != null && !ollama.IsReady && Time.realtimeSinceStartup < deadline)
+            while (ollama != null && ollama.Status == LlmStatus.Checking && Time.realtimeSinceStartup < deadline)
             {
                 yield return null;
             }
@@ -45,11 +46,16 @@ namespace GroundingGame.Core
             if (ollama == null || parser == null || !ollama.IsReady)
             {
                 Line("Ollama is not ready; nothing measured.");
+                failedChecks++;
                 Finish();
                 yield break;
             }
 
             Line(string.Format("model {0}, warm-up {1:0.0}s", ollama.Model, ollama.WarmUpSeconds));
+            yield return CheckOrder(parser, "Please hand customer two the blue mip.", "mip", "blue", 2);
+            yield return CheckOrder(parser, "Could you bring the third customer something blue?", null, "blue", 3);
+            yield return CheckBlueLesson(ollama);
+            yield return CheckShiftReview(ctx);
             yield return new WaitForSecondsRealtime(3f);
 
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-skiplatency") >= 0)
@@ -399,6 +405,53 @@ namespace GroundingGame.Core
             return string.Join(", ", parts);
         }
 
+        private IEnumerator CheckOrder(OllamaInterpreter parser, string text, string target, string color, int slot)
+        {
+            ActionProposal heard = null;
+            float started = Time.realtimeSinceStartup;
+            parser.Interpret(text, proposal => heard = proposal);
+            while (heard == null && Time.realtimeSinceStartup - started < 12f) yield return null;
+            bool ok = heard != null && heard.IsActionable && heard.targetWord == target &&
+                heard.anyTarget == (target == null) && heard.color == color && heard.recipientSlot == slot;
+            if (!ok) failedChecks++;
+            parser.Cancel();
+            Line(string.Format("{0}: \"{1}\" ({2:0.00}s)", ok ? "PASS" : "FAIL", text, Time.realtimeSinceStartup - started));
+        }
+
+        private IEnumerator CheckBlueLesson(OllamaService ollama)
+        {
+            const string phrase = "This crate is blue.";
+            var descriptor = new ObjectDescriptor { color = ColorTag.Blue, shape = ShapeTag.Cube };
+            string body = Teaching.TeachingPhraseInterpreter.BuildRequestBody(ollama, phrase, descriptor);
+            LlmResult reply = null;
+            ollama.Submit(LlmLane.Instruction, "live: teach blue", "/api/chat", body, 10f, result => reply = result, 2f);
+            while (reply == null) yield return null;
+            bool ok = reply.ok && Teaching.TeachingPhraseInterpreter.TryParse(reply.content, phrase, descriptor,
+                out string word, out GeneralizationAxis axis, out _) && word == "blue" && axis == GeneralizationAxis.Color;
+            if (!ok) failedChecks++;
+            Line((ok ? "PASS" : "FAIL") + ": teaching blue as a color (" + reply.seconds.ToString("0.00") + "s)");
+        }
+
+        private IEnumerator CheckShiftReview(GameContext ctx)
+        {
+            FeatureFlags.SetFlavour(true);
+            var facts = new DiaryFacts
+            {
+                shiftNumber = 2, ordersServed = 5, wordsTaught = 4, vocabularySize = 6,
+                accuracy = 100f, claimedConfidence = 85f, overconfidenceGap = -15f
+            };
+            facts.taughtWords.AddRange(new[] { "blue", "small", "large", "red" });
+            FlavourLine page = null;
+            float started = Time.realtimeSinceStartup;
+            ctx.Flavour.Generate(AlienPrompts.DiaryEnding(2, facts, facts.CallbackMoments(2), 3, 3),
+                ShiftDiary.EndingWaitSeconds, () => "Local draft", result => page = result);
+            while (page == null && Time.realtimeSinceStartup - started < ShiftDiary.EndingWaitSeconds + 1f) yield return null;
+            bool ok = page != null && page.generated && page.parts != null && page.parts.Count == 3;
+            if (!ok) failedChecks++;
+            Line(string.Format("{0}: live diary for a fixed five-order shift ({1:0.00}s; {2})",
+                ok ? "PASS" : "FAIL", Time.realtimeSinceStartup - started, ok ? "model-written" : "no accepted model review"));
+        }
+
         private void Line(string text)
         {
             report.AppendLine("  " + text);
@@ -407,7 +460,7 @@ namespace GroundingGame.Core
         private void Finish()
         {
             Debug.Log("[Live]\n" + report);
-            Application.Quit(0);
+            Application.Quit(failedChecks == 0 ? 0 : 1);
         }
     }
 

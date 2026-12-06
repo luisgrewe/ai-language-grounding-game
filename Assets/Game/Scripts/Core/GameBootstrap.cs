@@ -156,7 +156,9 @@ namespace GroundingGame.Core
             stall.Initialize(knowledge, metrics, companion, consequences, profile, saveSystem);
 
             teach.Initialize(knowledge, companion);
+            teach.Stall = stall;
             verdict.Initialize(knowledge, metrics, companion);
+            verdict.Stall = stall;
             instruct.Initialize(knowledge, metrics, companion);
             instruct.Stall = stall;
             SetUpLanguage();
@@ -202,6 +204,9 @@ namespace GroundingGame.Core
             }
 
             companion.Care = care;
+            care.Backend = ollama;
+            stall.AwaitingModel = () => instruct.IsInterpreting ||
+                (teachingPhraseHandle != null && !teachingPhraseHandle.Finished) || care.IsThinking;
             ctx.Care = care;
 
             WireInterface();
@@ -263,6 +268,7 @@ namespace GroundingGame.Core
             companion.Lexicon = new AlienLexicon(companion.Knowledge);
             companion.ShiftNumber = () => ctx != null && ctx.Profile != null ? ctx.Profile.shiftNumber : 1;
             companion.CustomerSlot = c => stall != null ? stall.SlotNumberFor(c) : 0;
+            companion.CounterCrowded = () => stall.ActiveCustomers.Count > 1;
 
             FeatureFlags.Changed += ConnectFlavourIfNeeded;
             ConnectFlavourIfNeeded();
@@ -311,7 +317,7 @@ namespace GroundingGame.Core
             instruct.InstructPromptRequested += OpenInstructPrompt;
             instruct.FreeTextInterpreted += OpenStructuredPrompt;
 
-            stall.ShiftEnded += debrief.Show;
+            stall.ShiftEnded += OnShiftEnded;
             stall.ShiftStarted += OnShiftStarted;
             stall.DeliveryJudged += OnDeliveryJudged;
             debrief.ContinueRequested += OnContinueToNextShift;
@@ -319,6 +325,7 @@ namespace GroundingGame.Core
             if (ctx.Care != null)
             {
                 ctx.Care.ProposalReady += OnCareProposal;
+                ctx.Care.ProposalClosed += ctx.Choices.Close;
             }
 
             pauseMenu.VocabularyRequested += vocabularyPanel.Open;
@@ -354,7 +361,8 @@ namespace GroundingGame.Core
         {
             if (ctx.Choices == null || ask == null)
             {
-                companion.ResolveClarificationForTests(ask != null ? ask.first : GeneralizationAxis.Exact);
+                companion.Hint("Couldn't show the clarification. No answer was saved; press T to try again.");
+                companion.ReturnToFollow();
                 return;
             }
 
@@ -365,7 +373,7 @@ namespace GroundingGame.Core
                 LabelAxis(ask.second),
                 () => ask.Choose(ask.first),
                 () => ask.Choose(ask.second),
-                () => ask.Choose(ask.first));
+                companion.ReturnToFollow);
         }
 
         private static string LabelAxis(GeneralizationAxis axis)
@@ -384,14 +392,16 @@ namespace GroundingGame.Core
         {
             if (ctx.Choices == null || proposal == null)
             {
-                continueWith(proposal != null ? proposal.action : HandlingAction.Normal);
+                companion.Hint("Couldn't show the handling choice. Nothing was delivered.");
+                companion.ReturnToFollow();
                 return;
             }
 
             HandlingAction alt = proposal.action == HandlingAction.Slow ? HandlingAction.Cradle : HandlingAction.Slow;
+            if (!CareMemory.Applicable(alt, situation)) alt = HandlingAction.Normal;
             ctx.Choices.Show(
                 "Handle with care?",
-                proposal.rationale + " Suggested: " + proposal.action + " (" + proposal.confidence + ").",
+                proposal.rationale + " Suggested: " + proposal.action + " (" + proposal.confidence + "). Esc cancels the order.",
                 proposal.action.ToString(),
                 alt.ToString(),
                 () =>
@@ -404,7 +414,7 @@ namespace GroundingGame.Core
                     ctx.Care.Remember(situation, alt, true);
                     continueWith(alt);
                 },
-                () => continueWith(proposal.action));
+                companion.ReturnToFollow);
         }
 
         private void OnDeliveryJudged(DeliveryAttempt attempt, Customer customer, bool correct, ConsequenceEvent consequence)
@@ -484,6 +494,11 @@ namespace GroundingGame.Core
 
         private void OpenTeachPrompt(InteractableObject target)
         {
+            if (instruct.IsInterpreting)
+            {
+                instruct.CancelPrompt();
+                companion.EnterListening();
+            }
             CancelTeachingPhraseRequest();
             OpenTeachPrompt(target, null, null);
         }
@@ -519,6 +534,9 @@ namespace GroundingGame.Core
         {
             InteractableObject target = teach != null ? teach.PendingTarget : null;
             string normalized = ConceptMatcher.Normalize(text);
+            string label = normalized.TrimEnd('.', ',', '!', '?');
+            if (ShiftFeatures.IsFeatureShift(stall?.CurrentShift) && ShiftFeatures.IsFeatureWord(label))
+                normalized = label;
             if (target == null || string.IsNullOrEmpty(normalized))
             {
                 CancelTeachPrompt();
@@ -539,7 +557,7 @@ namespace GroundingGame.Core
             }
 
             bool featureShift = ShiftFeatures.IsFeatureShift(stall != null ? stall.CurrentShift : null);
-            if (!featureShift || !TeachingPhraseInterpreter.ContainsFeatureWord(text))
+            if (!featureShift || (CurrentFeatureOrderWord() == null && !TeachingPhraseInterpreter.ContainsFeatureWord(text)))
             {
                 teach.SubmitWord(normalized);
                 return;
@@ -654,9 +672,9 @@ namespace GroundingGame.Core
                 return;
             }
 
-            if (normalized.IndexOf(' ') >= 0)
+            if (!ShiftFeatures.IsFeatureWord(normalized))
             {
-                OpenTeachPrompt(target, "Confirm with one word, or edit the phrase and try again.", word);
+                OpenTeachPrompt(target, "Confirm a color or size (red, blue, small or large), or edit the phrase.", word);
                 return;
             }
 
@@ -679,8 +697,7 @@ namespace GroundingGame.Core
             }
 
             GeneralizationAxis axis;
-            if (!ShiftFeatures.TryGetAxis(word, out axis) ||
-                TeachingPhraseInterpreter.MatchesDescriptor(word, axis, target.Descriptor))
+            if (!ShiftFeatures.TryGetAxis(word, out axis) || ShiftFeatures.Matches(word, target.Descriptor))
             {
                 return true;
             }
@@ -728,12 +745,8 @@ namespace GroundingGame.Core
 
             if (!string.IsNullOrEmpty(featureWord))
             {
-                string anchor = FeatureAnchorName(featureWord);
-                if (!string.IsNullOrEmpty(anchor))
-                {
-                    return lead + "This is a " + axisLabel + " lesson. Use the " + anchor +
-                        " on the shelf as your example. Point at it to teach what \"" + featureWord + "\" means.";
-                }
+                return lead + "You pointed at the " + GuessEvidence.Phrase(target.Descriptor) +
+                    ". Any " + featureWord + " item can be an example; Esc lets you choose another.";
             }
 
             var matching = new List<VocabularyEntry>();
@@ -784,27 +797,8 @@ namespace GroundingGame.Core
             return IsFeatureOrder(word) ? word : null;
         }
 
-        private string FeatureAnchorName(string word)
-        {
-            Customer present = stall != null ? stall.FindPresent() : null;
-            if (present == null || present.Order == null || present.Order.requestedWord != word)
-            {
-                return null;
-            }
-
-            string[] ids = present.Order.acceptableObjectIds;
-            if (ids == null || ids.Length == 0)
-            {
-                return null;
-            }
-
-            InteractableObject anchor = WorldRegistry.Find(ids[0]);
-            return anchor != null ? anchor.DisplayName : null;
-        }
-
         private void OnWordTaught(TeachReport report)
         {
-            StageFeatureBelief(report);
             string word = report != null && report.entry != null ? report.entry.Word : null;
             // Want-board presence (arriving or waiting), not only Phase.Waiting — otherwise teach
             // while they walk up never arms the T word prefill.
@@ -832,11 +826,16 @@ namespace GroundingGame.Core
             }
         }
 
-        private void OpenInstructPrompt()
+        private void OpenInstructPrompt(bool typed)
         {
             string word = WaitingWord();
             instruct.HintWord = word;
             ActionProposal heard = instruct.TakePendingHeard();
+            if (typed)
+            {
+                OpenTypedPrompt(heard ?? new ActionProposal());
+                return;
+            }
             if (heard != null)
             {
                 OpenStructuredPrompt(heard);
@@ -847,7 +846,7 @@ namespace GroundingGame.Core
             string prefill = instruct.PendingPrefillWord;
             OpenStructuredPrompt(new ActionProposal
             {
-                targetWord = !string.IsNullOrEmpty(prefill) ? prefill : word
+                targetWord = !string.IsNullOrEmpty(prefill) ? prefill : stall.FindPresent()?.Order?.requestedWord
             });
         }
 
@@ -913,7 +912,7 @@ namespace GroundingGame.Core
                     colors.Insert(1, colorChoice);
                 }
 
-                if (draft.failureReason == InterpretFailure.None && !draft.anyTarget &&
+                if (draft.IsActionable && !draft.anyTarget &&
                     hasParsedAxis && parsedAxis == GeneralizationAxis.Size &&
                     !targets.Contains(parsedTarget))
                 {
@@ -923,6 +922,7 @@ namespace GroundingGame.Core
 
             var recipients = new List<string> { "ANY" };
             var slots = new List<int> { 0 };
+            var occupants = new List<Customer> { null };
             int presentCount = 0;
             int firstPresentSlot = 0;
             for (int slot = 1; slot <= stall.RecipientSlotCount; slot++)
@@ -937,11 +937,12 @@ namespace GroundingGame.Core
 
                 recipients.Add("Customer " + slot);
                 slots.Add(slot);
+                occupants.Add(stall.PresentInSlot(slot));
             }
 
             // A typed word the alien was never taught stays selectable: it will borrow a similar
             // word or go for something salient, which is the point of the lesson.
-            if (typed && draft.failureReason == InterpretFailure.None && !draft.anyTarget &&
+            if (typed && draft.IsActionable && !draft.anyTarget &&
                 parsedTarget.Length > 0 && !splitFeatureAxes && !targets.Contains(parsedTarget))
             {
                 targets.Insert(1, parsedTarget);
@@ -969,9 +970,15 @@ namespace GroundingGame.Core
             }
 
             bool heardPresentSlot = typed && draft.recipientSlot != 0 && stall.PresentInSlot(draft.recipientSlot) != null;
+            if (typed && draft.recipientSlot != 0 && !heardPresentSlot)
+            {
+                recipients.Add("Customer " + draft.recipientSlot + " (absent)");
+                slots.Add(draft.recipientSlot);
+                occupants.Add(null);
+            }
             int defaultRecipientSlot = heardPresentSlot
                 ? draft.recipientSlot
-                : presentCount == 1 ? firstPresentSlot : draft.recipientSlot;
+                : draft.recipientSlot == 0 && presentCount == 1 ? firstPresentSlot : draft.recipientSlot;
             int slotIndex = slots.IndexOf(defaultRecipientSlot);
             int[] indices = { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) };
             int[] prefilled = (int[])indices.Clone();
@@ -1000,10 +1007,24 @@ namespace GroundingGame.Core
                 indices,
                 chosen =>
                 {
+                    if (chosen[2] != 0 && (occupants[chosen[2]] == null ||
+                        stall.PresentInSlot(slots[chosen[2]]) != occupants[chosen[2]]))
+                    {
+                        instruct.CancelPrompt();
+                        instruct.RaiseNotice("That customer is no longer available. Press T to choose a waiting customer.");
+                        return;
+                    }
                     string selectedSize = splitFeatureAxes && chosen[0] != 0
                         ? targets[chosen[0]]
                         : null;
                     string selectedColor = chosen[1] == 0 ? null : colors[chosen[1]];
+                    if (splitFeatureAxes && selectedSize != null && selectedColor != null &&
+                        !ctx.Knowledge.Knows(selectedColor))
+                    {
+                        instruct.CancelPrompt();
+                        instruct.RaiseNotice("Teach the color before combining it with a size, or send just one word.");
+                        return;
+                    }
                     string selectedTargetWord = splitFeatureAxes
                         ? ShiftFeatures.TargetWordForSelection(selectedSize, selectedColor)
                         : chosen[0] == 0 ? null : targets[chosen[0]];
@@ -1015,14 +1036,15 @@ namespace GroundingGame.Core
                         anyTarget = splitFeatureAxes
                             ? string.IsNullOrEmpty(selectedTargetWord)
                             : chosen[0] == 0,
-                        color = selectedColor,
+                        // A color-only lesson is a vocabulary test, not an omniscient shelf filter.
+                        color = splitFeatureAxes && selectedSize == null ? null : selectedColor,
                         recipientSlot = slots[chosen[2]],
                         source = typed ? InputSource.Typed : InputSource.Structured,
                         editedAfterParse = typed && !SameChoices(prefilled, chosen)
                     });
                 },
                 instruct.CancelPrompt,
-                instruct.FreeTextAvailable ? () => OpenTypedPrompt(draft) : (System.Action)null,
+                () => OpenTypedPrompt(draft),
                 columnLabels);
         }
 
@@ -1136,18 +1158,28 @@ namespace GroundingGame.Core
         /// </summary>
         private string HeardSummary(ActionProposal heard, bool featureShift)
         {
+            string source = "It heard: ";
             switch (heard.failureReason)
             {
                 case InterpretFailure.TimedOut:
-                    return "It took too long to think, so choose the order here. ENTER sends.";
+                    source = "Model timed out. Templates heard: ";
+                    break;
                 case InterpretFailure.BackendUnavailable:
-                    return "The local helper is offline, so choose the order here. ENTER sends.";
+                    source = "Model not ready. Templates heard: ";
+                    break;
+                case InterpretFailure.UnparseableReply:
+                    source = "Invalid model reply. Templates heard: ";
+                    break;
                 case InterpretFailure.None:
                     break;
                 default:
                     return "It did not hear an order in \"" + heard.rawText + "\". Choose it here.";
             }
 
+            if (!heard.IsActionable)
+            {
+                return "No usable interpretation. Choose the order yourself; nothing was sent.";
+            }
             string target;
             string color;
             GeneralizationAxis axis;
@@ -1171,7 +1203,7 @@ namespace GroundingGame.Core
             }
 
             string customer = heard.recipientSlot == 0 ? "ANY customer" : "Customer " + heard.recipientSlot;
-            string line = "It heard: " + target + "  ·  Color " + color +
+            string line = source + target + "  ·  Color " + color +
                 "  ·  " + customer + ". ENTER sends, 1–3 adjusts.";
 
             if (heard.recipientSlot != 0 && stall.PresentInSlot(heard.recipientSlot) == null)
@@ -1243,11 +1275,24 @@ namespace GroundingGame.Core
             }
         }
 
+        private void OnShiftEnded(ShiftRecord record)
+        {
+            vocabularyPanel.Close();
+            instructPrompt.CloseImmediate(true);
+            teachPrompt.CloseImmediate(true);
+            ctx.Choices.Close();
+            CancelTeachPrompt();
+            instruct.CancelPrompt();
+            verdict.Dismiss();
+            debrief.Show(record);
+        }
+
         // --- Flow ----------------------------------------------------------
 
         private void OnContinueToNextShift()
         {
             saveSystem.SaveNow();
+            carry.ClearCarried();
             stall.BeginShift(ctx.Profile.shiftNumber);
         }
 

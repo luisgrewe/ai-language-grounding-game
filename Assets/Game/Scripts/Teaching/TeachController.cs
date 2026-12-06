@@ -5,6 +5,7 @@ using GroundingGame.Flavour;
 using GroundingGame.Knowledge;
 using GroundingGame.Persistence;
 using GroundingGame.Player;
+using GroundingGame.Stall;
 using GroundingGame.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -27,6 +28,7 @@ namespace GroundingGame.Teaching
         private InputAction interactAction;
 
         public InteractableObject PendingTarget { get; private set; }
+        public StallController Stall { private get; set; }
 
         /// <summary>Raised when the player points at something and asks to name it.</summary>
         public event Action<InteractableObject> TeachPromptRequested;
@@ -134,7 +136,20 @@ namespace GroundingGame.Teaching
                 return;
             }
 
-            TeachReport report = knowledge.Teach(normalized, target.ObjectId, target.Descriptor);
+            TeachReport report;
+            if (Stall != null && ShiftFeatures.IsFeatureShift(Stall.CurrentShift) && ShiftFeatures.TryGetAxis(normalized, out var axis))
+            {
+                if (!ShiftFeatures.Matches(normalized, target.Descriptor))
+                {
+                    RaiseNotice("Point at an item that is " + normalized + " to teach that property.");
+                    return;
+                }
+                report = knowledge.TeachFeature(normalized, target.ObjectId, target.Descriptor, axis);
+            }
+            else
+            {
+                report = knowledge.Teach(normalized, target.ObjectId, target.Descriptor);
+            }
 
             if (report == null)
             {

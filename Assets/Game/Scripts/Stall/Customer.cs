@@ -38,6 +38,7 @@ namespace GroundingGame.Stall
         public float PatienceRemaining { get; private set; }
 
         public float PatienceTotal { get; private set; }
+        public Func<bool> AwaitingModel { private get; set; }
 
         public float PatienceFraction
         {
@@ -98,7 +99,7 @@ namespace GroundingGame.Stall
                     break;
 
                 case CustomerPhase.Waiting:
-                    PatienceRemaining -= Time.deltaTime;
+                    if (AwaitingModel?.Invoke() != true) PatienceRemaining -= Time.deltaTime;
                     UpdateMood();
 
                     if (PatienceRemaining <= 0f)
@@ -186,6 +187,7 @@ namespace GroundingGame.Stall
             }
 
             served = true;
+            Phase = CustomerPhase.Leaving;
             cheering = true;
             cheerTime = 0f;
             cheerOrigin = transform.position;

@@ -194,6 +194,7 @@ namespace GroundingGame.Core
             yield return CheckTypedOrders(ctx);
             yield return CheckAlienServesCustomer(ctx);
             yield return CheckServingAndDebrief(ctx);
+            yield return CheckFeatureShift(ctx);
             yield return CheckPersistence(ctx);
             CheckBaselineUntouched(ctx);
 
@@ -977,6 +978,9 @@ namespace GroundingGame.Core
             Check("continuing hands the keyboard back", !InputGate.UiCaptured);
             Check("the next shift is queued", ctx.Profile.shiftNumber == shiftBefore + 1);
             Check("the shift is recorded in history", ctx.Profile.shiftHistory.Count > 0);
+            Check("the next shift starts fresh without erasing vocabulary or the previous result",
+                ctx.Metrics.JudgedAttempts == 0 && ctx.Metrics.ordersServed == 0 && ctx.Knowledge.Knows(TestWord) &&
+                ctx.Profile.shiftHistory[ctx.Profile.shiftHistory.Count - 1].ordersServed > 0);
 
             // The game must not dead-end after one shift: the next one has to actually open.
             Time.timeScale = 4f;
@@ -1028,25 +1032,72 @@ namespace GroundingGame.Core
             return null;
         }
 
+        private IEnumerator CheckFeatureShift(GameContext ctx)
+        {
+            ShiftDefinition shift = ctx.Stall.CurrentShift;
+            if (!Check("feature playthrough starts in shift two", ShiftFeatures.IsFeatureShift(shift))) yield break;
+            bool checkedMismatch = false;
+            Time.timeScale = 4f;
+            try
+            {
+                for (int i = 0; i < shift.customerCount; i++)
+                {
+                    float deadline = Time.realtimeSinceStartup + 12f;
+                    while (FindWaitingCustomer() == null && Time.realtimeSinceStartup < deadline) yield return null;
+                    Customer customer = FindWaitingCustomer();
+                    if (!Check("feature customer " + (i + 1) + " has stock", customer != null && FindStockFor(customer.Order) != null))
+                        yield break;
+                    string word = customer.Order.requestedWord;
+                    if (!ctx.Knowledge.Knows(word))
+                    {
+                        if (!checkedMismatch)
+                        {
+                            var wrong = WorldRegistry.Fetchable().Find(item => !customer.Order.IsSatisfiedBy(item));
+                            if (!Check("a contrasting example is on the shelf", wrong != null)) yield break;
+                            yield return AimAt(ctx, wrong, 2.2f);
+                            yield return PressKey(Key.E);
+                            var prompt = FindOpenPrompt();
+                            if (!Check("E opens a feature lesson", prompt != null)) yield break;
+                            prompt.Field.text = word;
+                            yield return PressKey(Key.Enter);
+                            if (!Check("wrong feature example leaves the lesson editable, without teaching",
+                                !ctx.Knowledge.Knows(word) && FindOpenPrompt() != null)) yield break;
+                            yield return PressKey(Key.Escape);
+                            checkedMismatch = true;
+                        }
+
+                        yield return AimAt(ctx, FindStockFor(customer.Order), 2.2f);
+                        yield return PressKey(Key.E);
+                        var lesson = FindOpenPrompt();
+                        if (!Check("the matching example can be taught", lesson != null)) yield break;
+                        lesson.Field.text = word;
+                        yield return PressKey(Key.Enter);
+                    }
+                    yield return PressKey(Key.T);
+                    if (!Check("the feature can be sent with word blocks", FindOpenPrompt() != null)) yield break;
+                    yield return PressKey(Key.Enter);
+                    deadline = Time.realtimeSinceStartup + 18f;
+                    while (ctx.Metrics.ordersServed == i && Time.realtimeSinceStartup < deadline) yield return null;
+                    if (!Check("Zib delivered " + word + " to feature customer " + (i + 1),
+                        ctx.Metrics.ordersServed == i + 1 && ctx.Knowledge.Find(word)?.timesCorrect > 0)) yield break;
+                }
+
+                var report = Object.FindAnyObjectByType<DebriefScreen>();
+                float end = Time.realtimeSinceStartup + 8f;
+                while (!report.IsOpen && Time.realtimeSinceStartup < end) yield return null;
+                if (Check("all five feature orders appear in a fresh shift report", report.IsOpen &&
+                    ctx.Profile.shiftHistory[ctx.Profile.shiftHistory.Count - 1].ordersServed == shift.customerCount))
+                    report.Continue();
+            }
+            finally
+            {
+                Time.timeScale = 1f;
+            }
+        }
+
         private static InteractableObject FindStockFor(OrderDefinition order)
         {
-            if (order == null || order.acceptableObjectIds == null)
-            {
-                return null;
-            }
-
-            for (int i = 0; i < order.acceptableObjectIds.Length; i++)
-            {
-                InteractableObject candidate = WorldRegistry.Find(order.acceptableObjectIds[i]);
-
-                if (candidate != null && candidate.gameObject.activeInHierarchy &&
-                    candidate.Carryable != null && !candidate.Carryable.IsHeld)
-                {
-                    return candidate;
-                }
-            }
-
-            return null;
+            return order == null ? null : WorldRegistry.Fetchable().Find(order.IsSatisfiedBy);
         }
 
         private IEnumerator ServeByHand(GameContext ctx, InteractableObject item)

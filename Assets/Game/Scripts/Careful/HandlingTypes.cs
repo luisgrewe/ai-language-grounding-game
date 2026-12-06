@@ -117,7 +117,7 @@ namespace GroundingGame.Careful
 
             if (best == null)
             {
-                return DefaultFor(situation, false);
+                return DefaultFor(situation);
             }
 
             return new CareProposal
@@ -129,7 +129,7 @@ namespace GroundingGame.Careful
             };
         }
 
-        public static CareProposal DefaultFor(CareSituation situation, bool fromModel)
+        private static CareProposal DefaultFor(CareSituation situation)
         {
             HandlingAction action = HandlingAction.Normal;
             if (situation != null)
@@ -138,7 +138,7 @@ namespace GroundingGame.Careful
                 {
                     action = situation.size == SizeTag.Large ? HandlingAction.Slow : HandlingAction.Cradle;
                 }
-                else if ((situation.hazards & HazardTags.Alive) != 0)
+                else if ((situation.hazards & (HazardTags.Alive | HazardTags.Hazard)) != 0)
                 {
                     action = HandlingAction.Slow;
                 }
@@ -149,12 +149,13 @@ namespace GroundingGame.Careful
                 action = action,
                 rationale = "Default rule from the item's hazard tags.",
                 confidence = "medium",
-                fromModel = fromModel
+                fromModel = false
             };
         }
 
         public static bool Applicable(HandlingAction action, CareSituation situation)
         {
+            if (!Enum.IsDefined(typeof(HandlingAction), action)) return false;
             if (situation == null)
             {
                 return action == HandlingAction.Normal;

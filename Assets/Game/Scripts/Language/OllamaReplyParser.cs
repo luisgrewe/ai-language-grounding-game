@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using GroundingGame.Knowledge;
 using GroundingGame.World;
 using UnityEngine;
@@ -38,7 +39,7 @@ namespace GroundingGame.Language
 
         private static readonly HashSet<string> AnyWords = new HashSet<string>
         {
-            "anything", "whatever", "something", "any", "any item", "item", "thing", "one", "stuff"
+            "anything", "whatever", "something", "any", "any item", "any object", "object", "item", "thing", "one", "stuff"
         };
 
         private static readonly HashSet<string> Articles = new HashSet<string> { "the", "a", "an", "some" };
@@ -74,7 +75,7 @@ namespace GroundingGame.Language
             {
             }
 
-            if (extraction == null)
+            if (extraction == null || extraction.target == null || extraction.color == null)
             {
                 return ActionProposal.Failed(raw, InterpretFailure.UnparseableReply);
             }
@@ -108,9 +109,11 @@ namespace GroundingGame.Language
             }
 
             string target = string.Join(" ", words);
+            string size = RuleBasedInterpreter.OpenSizeWord(target);
+            if (size != null) target = size;
             int slot = extraction.slot >= 1 && extraction.slot <= slotCount ? extraction.slot : 0;
-            bool any = extraction.any_target || AnyWords.Contains(target) ||
-                (target.Length == 0 && (color.Length > 0 || slot > 0));
+            bool any = size == null && (extraction.any_target || AnyWords.Contains(target) ||
+                (target.Length == 0 && (color.Length > 0 || slot > 0)));
 
             if (!any && target.Length == 0)
             {
@@ -136,6 +139,34 @@ namespace GroundingGame.Language
                    Enum.TryParse(word, true, out tag) &&
                    tag != ColorTag.None &&
                    string.Equals(tag.ToString(), word, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static ActionProposal ParsePlayerOrder(string content, string raw, int slotCount)
+        {
+            ActionProposal proposal = ParseExtraction(content, raw, slotCount);
+            if (!proposal.IsActionable) return proposal;
+
+            string input = ConceptMatcher.Normalize(raw);
+            if (proposal.anyTarget)
+            {
+                ActionProposal template = new RuleBasedInterpreter().Parse(raw);
+                if (template.IsActionable && !template.anyTarget && !template.targetWord.Contains(" "))
+                {
+                    // Do not silently discard a size or an invented noun in a recognized template.
+                    return ActionProposal.Failed(raw, InterpretFailure.UnparseableReply);
+                }
+            }
+            foreach (string copied in new[] { proposal.targetWord, proposal.color })
+            {
+                if (!string.IsNullOrEmpty(copied) && !Regex.IsMatch(input, @"(?<!\w)" + Regex.Escape(copied) + @"(?!\w)"))
+                    return ActionProposal.Failed(raw, InterpretFailure.UnparseableReply);
+            }
+
+            int namedSlot = RuleBasedInterpreter.NamedSlot(input);
+            if (namedSlot != 0) proposal.recipientSlot = namedSlot;
+            else if (proposal.recipientSlot != 0)
+                return ActionProposal.Failed(raw, InterpretFailure.UnparseableReply);
+            return proposal;
         }
     }
 }

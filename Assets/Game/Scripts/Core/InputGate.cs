@@ -57,6 +57,11 @@ namespace GroundingGame.Core
             Apply();
         }
 
+        public static void ConsumeFrame()
+        {
+            releasedOnFrame = Time.frameCount;
+        }
+
         private static void Apply()
         {
             // Deliberately not UiCaptured: the cursor must follow the panels themselves, and this
