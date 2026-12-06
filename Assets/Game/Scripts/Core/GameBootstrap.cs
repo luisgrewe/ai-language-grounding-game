@@ -51,16 +51,16 @@ namespace GroundingGame.Core
         [Tooltip("Lets the player type an order with F2 in the order prompt. T always opens the structured selector.")]
         [SerializeField] private bool useLocalLlm = true;
         [SerializeField] private string ollamaUrl = "http://localhost:11434";
-        [Tooltip("Any installed Ollama model, e.g. qwen2.5:7b-instruct, qwen2.5:3b-instruct or deepseek-r1:14b (slow).")]
-        [SerializeField] private string ollamaModel = "qwen2.5:7b-instruct";
+        [Tooltip("Installed Ollama model for lines and typed orders. qwen3:4b is the fast funny default.")]
+        [SerializeField] private string ollamaModel = "qwen3:4b";
         [Tooltip("How long a typed order may take before the selector opens with what could be parsed.")]
         [SerializeField] private float llmTimeoutSeconds = 10f;
 
         [Header("Phase 2 features (each logged per shift; -baseline turns all off)")]
         [Tooltip("Lines the alien says are written by the local model. Off: every line comes from BarkLibrary.")]
         [SerializeField] private bool flavour = true;
-        [Tooltip("The alien speaks only with words it was taught, with an English subtitle. Needs flavour.")]
-        [SerializeField] private bool taughtWordsSpeech = true;
+        [Tooltip("The alien speaks only with words it was taught, with an English subtitle. Needs flavour. Off so the model's own line is what he says.")]
+        [SerializeField] private bool taughtWordsSpeech = false;
         [Tooltip("When a word could mean different things, the alien asks which before fetching.")]
         [SerializeField] private bool askWhenUnsure = true;
         [Tooltip("From shift 3, a cocky alien sometimes invents a meaning for a word it was never taught.")]

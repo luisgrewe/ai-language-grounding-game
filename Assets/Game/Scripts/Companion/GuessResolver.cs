@@ -129,7 +129,19 @@ namespace GroundingGame.Companion
             if (matches.Count == 0)
             {
                 // It knows the word and still cannot act on it, which is its own kind of failure.
-                InteractableObject fallback = PickMostAppealing(available, fromPosition);
+                // Objects the player already rejected for this word stay off the shelf.
+                var elsewhere = new List<InteractableObject>();
+                for (int i = 0; i < available.Count; i++)
+                {
+                    InteractableObject candidate = available[i];
+                    if (candidate != null &&
+                        (entry.hypothesis == null || !entry.hypothesis.negativeExamples.Contains(candidate.ObjectId)))
+                    {
+                        elsewhere.Add(candidate);
+                    }
+                }
+
+                InteractableObject fallback = PickMostAppealing(elsewhere.Count > 0 ? elsewhere : available, fromPosition);
                 return new GuessResult
                 {
                     target = fallback,

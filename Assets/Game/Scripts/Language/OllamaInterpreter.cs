@@ -99,7 +99,7 @@ namespace GroundingGame.Language
                 {
                     // Still usable: every typed order falls back to the selector, so a weak model is only slow.
                     Debug.LogWarning("[OllamaInterpreter] " + Model + " answered the test order with nothing usable. " +
-                                     "Typed orders will mostly fall back to the selector; qwen2.5:7b-instruct is recommended.");
+                                     "Typed orders will mostly fall back to the selector; qwen3:4b is recommended.");
                 }
             });
         }

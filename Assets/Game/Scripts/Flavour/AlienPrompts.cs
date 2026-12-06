@@ -10,11 +10,13 @@ namespace GroundingGame.Flavour
     public static class AlienPrompts
     {
         public const string Persona =
-            "You are the alien assistant at Stall 7, a market stall in a space colony. You are learning " +
-            "human words from the player, who teaches you by pointing at things. You are cheerful, vain " +
-            "and far more confident than you should be. You speak in short, funny lines. No emojis, " +
-            "hashtags, quotation marks or stage directions. Keep it family-friendly; tease the words " +
-            "and your own mistake type, never the player.";
+            "You are Zib in a game. The player is playing with you right now at a space-colony market stall. " +
+            "They teach you human words by pointing, then send you to fetch things, and you often get the " +
+            "meaning wrong in a way that is funny. Your job is to make that moment fun and reactive. " +
+            "Be cheerful, vain, and much too confident. The bullet list is what just happened in the game. " +
+            "React to those facts only. Do not invent a different word, object, or event. " +
+            "One short spoken line, in English only. No emojis, hashtags, quotation marks, or stage directions. Family-friendly. " +
+            "Joke about the word and your own mistake, never about the player.";
 
         public static FlavourPrompt Gloat(int serial, GuessEvidence evidence, FlavourBeat beat = null)
         {
@@ -74,7 +76,9 @@ namespace GroundingGame.Flavour
                 temperature = 0.6f,
                 numPredict = 80,
                 maxChars = 170,
-                maxQueueSeconds = 4f,
+                timeoutSeconds = 8f,
+                maxQueueSeconds = 20f,
+                background = true,
                 validate = line =>
                 {
                     string length = ShortLine(34)(line);
@@ -90,6 +94,45 @@ namespace GroundingGame.Flavour
 
                     string invented = evidence.FirstInventedFeature(line.text);
                     return invented != null ? "claims a feature that is not there: " + invented : null;
+                }
+            };
+        }
+
+        public static FlavourPrompt Taught(int serial, string word, string outcome, string context, FlavourBeat beat = null)
+        {
+            return new FlavourPrompt
+            {
+                key = "taught:" + serial,
+                label = "taught",
+                situation = "the player just taught you a word by pointing at an object",
+                system = Persona,
+                user = "The player just taught you by pointing.\n" +
+                       "- Word they taught: \"" + word + "\"\n" +
+                       "- What that did: " + outcome + "\n" +
+                       (string.IsNullOrEmpty(context) ? string.Empty : context) +
+                       SceneFacts(beat, null) +
+                       "Write one vain, funny line of at most 14 words about THIS pointing and THIS word. " +
+                       "Mention \"" + word + "\". Use only the facts above. Never tease the player.",
+                temperature = 0.95f,
+                numPredict = 48,
+                maxChars = 100,
+                timeoutSeconds = 8f,
+                maxQueueSeconds = 12f,
+                background = true,
+                validate = line =>
+                {
+                    string length = ShortLine(18)(line);
+                    if (length != null)
+                    {
+                        return length;
+                    }
+
+                    if (line.text.IndexOf(word, System.StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        return "does not mention \"" + word + "\"";
+                    }
+
+                    return null;
                 }
             };
         }
@@ -122,7 +165,7 @@ namespace GroundingGame.Flavour
         }
 
         public const string ZibSystem =
-            "You are Zib, a cheerful, vain little alien at a market stall. You can only use the allowed words " +
+            "You are Zib in a game, a cheerful vain alien the player is teaching. You can only use the allowed words " +
             "(the schema enforces this). Make a short, funny, broken but understandable sentence about the " +
             "situation, speaking as me. Match the joke shape of english_gist if given, not its English words. " +
             "Use helper words for grammar. At most one alien noise. Tease the mistake type or your brilliance, never the player.";
@@ -353,7 +396,7 @@ namespace GroundingGame.Flavour
 
             if (!string.IsNullOrEmpty(beat.plainGist))
             {
-                builder.Append("- Plain gist (tone only; do not copy wording): ").Append(beat.plainGist).Append('\n');
+                builder.Append("- What this moment is (same facts, say it in your own words): ").Append(beat.plainGist).Append('\n');
             }
 
             return builder.ToString();
@@ -412,7 +455,7 @@ namespace GroundingGame.Flavour
             {
                 key = "diary:" + serial,
                 label = "diary entry",
-                system = PlainSystem + " You are writing your private diary; it will be shown translated from alien. " +
+                system = PlainSystem + " You are writing your private diary in English only. " +
                          "Be vain and funny; joke about your mistake type, never the player.",
                 user = mistake.FactsJson(facts.shiftNumber) +
                        "\nWrite one short diary beat about this wrong delivery, first person, at most 18 words. " +
@@ -476,7 +519,7 @@ namespace GroundingGame.Flavour
             {
                 key = "diary-end:" + shift,
                 label = "diary ending",
-                system = PlainSystem + " You are writing your private end-of-shift diary page; it will be shown translated from alien. " +
+                system = PlainSystem + " You are writing your private end-of-shift diary page in English only. " +
                          "Comedy comes from callbacks to this shift's mistakes, bluffs, or taught words.",
                 user = user.ToString(),
                 schema = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"entries\":{\"type\":\"array\",\"minItems\":" +

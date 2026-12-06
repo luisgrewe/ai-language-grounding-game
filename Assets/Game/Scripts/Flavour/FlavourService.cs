@@ -157,6 +157,38 @@ namespace GroundingGame.Flavour
         }
 
         /// <summary>
+        /// Delivers a line that was already requested: the model's if it is ready within
+        /// <paramref name="waitSeconds"/>, the canned one otherwise.
+        /// </summary>
+        public void Await(FlavourTicket ticket, float waitSeconds, Func<string> fallback, Action<FlavourLine> deliver)
+        {
+            if (deliver == null)
+            {
+                return;
+            }
+
+            if (ticket == null || ticket.state == FlavourTicketState.Failed || ticket.state == FlavourTicketState.Taken)
+            {
+                deliver(CannedLine(fallback));
+                return;
+            }
+
+            if (ticket.state == FlavourTicketState.Ready)
+            {
+                deliver(Take(ticket, fallback));
+                return;
+            }
+
+            waiters.Add(new Waiter
+            {
+                ticket = ticket,
+                deadline = Time.realtimeSinceStartup + Mathf.Max(0f, waitSeconds),
+                fallback = fallback,
+                deliver = deliver
+            });
+        }
+
+        /// <summary>
         /// Asks for a line and delivers exactly one: the model's if it is ready within
         /// <paramref name="waitSeconds"/>, the canned one otherwise. Synchronous when flavour is off.
         /// </summary>

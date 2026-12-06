@@ -32,8 +32,8 @@ Unity talks to `http://localhost:11434`.
 
 1. Install [Ollama](https://ollama.com/) if needed.
 2. `ollama serve`
-3. Once: `ollama pull qwen2.5:7b-instruct`  
-   Lighter option: `qwen2.5:3b-instruct`.
+3. Once: `ollama pull qwen3:4b`  
+   That is the model the game uses. It is already the fast one for Zib's lines.
 
 Check: `curl http://localhost:11434/api/tags`
 

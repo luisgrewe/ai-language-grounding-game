@@ -95,6 +95,9 @@ namespace GroundingGame.Companion
 
         private FlavourTicket gloatTicket;
         private FlavourTicket sulkTicket;
+        private FlavourTicket explainTicket;
+        private FlavourTicket teachTicket;
+        private int teachSerial;
         private const string IdleGist = "Anything to fetch? I am ready, and magnificent.";
 
         private string gloatPlain;
@@ -506,6 +509,10 @@ namespace GroundingGame.Companion
             FetchSerial++;
             LastEvidence = GuessEvidence.From(guess, word, Knowledge);
             DropVerdictLines();
+            if (guess.target != null)
+            {
+                StartFetchLines();
+            }
 
             BluffRecord bluff = null;
             if (FeatureFlags.Bluffing && CurrentShift >= 3 && Confidence != null && Confidence.Swagger >= 0.5f &&
@@ -595,18 +602,44 @@ namespace GroundingGame.Companion
 
             if (FeatureFlags.Flavour && Flavour != null && guess == LastGuess && LastEvidence != null)
             {
-                PrepareVerdictLines();
+                if (gloatTicket == null && sulkTicket == null)
+                {
+                    PrepareVerdictLines();
+                }
+
                 ExplainGuess(guess);
             }
         }
 
         /// <summary>
-        /// Starts writing both possible reactions while the player reviews the fetch, so whichever
+        /// Starts the explain line and both verdict reactions as soon as a fetch is committed, so the
+        /// model can write them during the walk instead of after he is already standing there.
+        /// </summary>
+        private void StartFetchLines()
+        {
+            if (!FeatureFlags.Flavour || Flavour == null || LastEvidence == null)
+            {
+                return;
+            }
+
+            string explainPlain = LastEvidence.Template();
+            SpeechTone tone = ToneFor(LastGuess != null ? LastGuess.kind : GuessKind.Salience);
+            explainTicket = Flavour.Request(Voiced(
+                AlienPrompts.Explain(FetchSerial, LastEvidence, BeatFor(explainPlain)), LastEvidence, tone, explainPlain));
+            PrepareVerdictLines();
+        }
+
+        /// <summary>
+        /// Starts writing both possible reactions while the fetch is in progress, so whichever
         /// verdict comes is answered at once. The unused one is dropped.
         /// </summary>
         private void PrepareVerdictLines()
         {
-            DropVerdictLines();
+            if (Flavour == null || LastEvidence == null)
+            {
+                return;
+            }
+
             gloatPlain = BarkLibrary.Pick(BarkLibrary.Gloat);
             sulkPlain = BarkLibrary.Pick(BarkLibrary.Sulk);
             gloatTicket = Flavour.Request(Voiced(
@@ -714,10 +747,12 @@ namespace GroundingGame.Companion
         {
             if (Flavour != null)
             {
+                Flavour.Cancel(explainTicket);
                 Flavour.Cancel(gloatTicket);
                 Flavour.Cancel(sulkTicket);
             }
 
+            explainTicket = null;
             gloatTicket = null;
             sulkTicket = null;
             gloatPlain = null;
@@ -730,15 +765,119 @@ namespace GroundingGame.Companion
             int serial = FetchSerial;
             GuessEvidence evidence = LastEvidence;
             SpeechTone tone = ToneFor(guess.kind);
-            string template = evidence.Template();
+            string template = evidence != null ? evidence.Template() : guess.spokenReason;
             CueThinking?.Invoke(tone);
-            Flavour.Generate(Voiced(AlienPrompts.Explain(serial, evidence, BeatFor(template)), evidence, tone, template), 2f, () => template, line =>
+
+            Action<FlavourLine> say = line =>
             {
-                if (serial == FetchSerial && line != null)
+                if (serial == FetchSerial && line != null && !string.IsNullOrEmpty(line.text))
                 {
                     SayLine(line, tone, null, new SpeechFacts { evidence = evidence });
                 }
+            };
+
+            if (explainTicket != null &&
+                (explainTicket.state == FlavourTicketState.Pending || explainTicket.state == FlavourTicketState.Ready))
+            {
+                Flavour.Await(explainTicket, 4f, () => template, say);
+                return;
+            }
+
+            Flavour.Generate(Voiced(AlienPrompts.Explain(serial, evidence, BeatFor(template)), evidence, tone, template), 4f, () => template, say);
+        }
+
+        /// <summary>
+        /// Instant canned reaction, then a model line about this word if it arrives while the moment
+        /// is still current. The model never changes what was learned.
+        /// </summary>
+        public void ReactToTeaching(string word, TeachOutcome outcome, InteractableObject pointedAt)
+        {
+            string canned = CannedTeachLine(word, outcome);
+            SpeechTone tone = outcome == TeachOutcome.HypothesisNarrowed
+                ? SpeechTone.Confident
+                : outcome == TeachOutcome.AlreadyKnown ? SpeechTone.Neutral : SpeechTone.Happy;
+            Say(canned, tone);
+
+            if (!FeatureFlags.Flavour || Flavour == null || string.IsNullOrEmpty(word) ||
+                !TextSafety.IsAcceptableTeachWord(word))
+            {
+                return;
+            }
+
+            if (teachTicket != null && teachTicket.state == FlavourTicketState.Pending)
+            {
+                Flavour.Cancel(teachTicket);
+            }
+
+            int serial = ++teachSerial;
+            teachTicket = Flavour.Request(Voiced(
+                AlienPrompts.Taught(serial, word, TeachOutcomeLabel(outcome), TeachContext(word, pointedAt), BeatFor(canned)),
+                null,
+                tone,
+                canned));
+            Flavour.Await(teachTicket, 3.5f, () => null, line =>
+            {
+                if (serial != teachSerial || line == null || !line.generated)
+                {
+                    return;
+                }
+
+                SayLine(line, tone);
             });
+        }
+
+        private static string CannedTeachLine(string word, TeachOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case TeachOutcome.HypothesisNarrowed:
+                    return string.Format(BarkLibrary.Pick(BarkLibrary.Narrowed), word);
+                case TeachOutcome.AlreadyKnown:
+                    return string.Format("I already know that one is a \"{0}\".", word);
+                default:
+                    return string.Format(BarkLibrary.Pick(BarkLibrary.Taught), word);
+            }
+        }
+
+        private string TeachContext(string word, InteractableObject pointedAt)
+        {
+            var builder = new System.Text.StringBuilder();
+            if (pointedAt != null)
+            {
+                builder.Append("- They pointed at: a ").Append(GuessEvidence.Phrase(pointedAt.Descriptor)).Append('\n');
+            }
+
+            VocabularyEntry entry = Knowledge != null ? Knowledge.Find(word) : null;
+            ConceptHypothesis belief = entry != null ? entry.hypothesis : null;
+            if (belief != null)
+            {
+                builder.Append("- You now think \"").Append(word).Append("\" means ");
+                if (belief.axis == GeneralizationAxis.Exact || belief.anchorDescriptor == null)
+                {
+                    builder.Append("only that exact ").Append(GuessEvidence.Phrase(belief.anchorDescriptor));
+                }
+                else
+                {
+                    builder.Append("anything ").Append(belief.anchorDescriptor.DescribeAxis(belief.axis));
+                }
+
+                builder.Append(belief.axisLocked ? " (they confirmed it)" : " (your guess, and it may be too broad)").Append('\n');
+            }
+
+            return builder.ToString();
+        }
+
+        private static string TeachOutcomeLabel(TeachOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case TeachOutcome.HypothesisNarrowed:
+                    return "you narrowed what the word means";
+                case TeachOutcome.AlreadyKnown:
+                    return "you already knew this object by that word";
+                default:
+                    return "this is a new word";
+            }
         }
 
         public void SayGloat()

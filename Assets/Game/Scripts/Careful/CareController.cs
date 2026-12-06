@@ -18,6 +18,9 @@ namespace GroundingGame.Careful
 
         public CareProposal LastProposal { get; private set; }
 
+        private bool tuned;
+        private float cruiseSpeed = -1f;
+
         public event Action<CareProposal, CareSituation, Action<HandlingAction>> ProposalReady;
 
         public void ResetForShift()
@@ -29,11 +32,11 @@ namespace GroundingGame.Careful
         public bool NeedsCare(InteractableObject item)
         {
             return FeatureFlags.BeCareful && item != null &&
-                   (item.IsFragile || item.IsHazard || item.IsAlive);
+                   (item.IsFragile || item.IsAlive);
         }
 
         /// <summary>
-        /// Asks for a handling choice before the alien starts walking with a fragile/hazard/alive item.
+        /// Asks for a handling choice before the alien starts walking with a fragile or living item.
         /// Returns false when care is off or not needed (caller proceeds normally).
         /// </summary>
         public bool TryPropose(InteractableObject item, bool crowded, float patience, Action<HandlingAction> continueWith)
@@ -103,33 +106,68 @@ namespace GroundingGame.Careful
                 return;
             }
 
-            NavMeshTuning(alien, action);
-        }
-
-        private static void NavMeshTuning(CompanionBrain alien, HandlingAction action)
-        {
             var agent = alien.GetComponent<UnityEngine.AI.NavMeshAgent>();
             if (agent == null)
             {
                 return;
             }
 
+            CaptureCruise(agent);
+
             switch (action)
             {
                 case HandlingAction.Slow:
                 case HandlingAction.Cradle:
-                    agent.speed = Mathf.Min(agent.speed, 1.6f);
-                    break;
-                case HandlingAction.AvoidCrowd:
-                    agent.avoidancePriority = 20;
+                    agent.speed = Mathf.Min(cruiseSpeed, 1.6f);
                     break;
                 case HandlingAction.Refuse:
+                    RestoreCruise(agent);
                     alien.SayInstruction("I will not carry that. Too risky.");
                     alien.ReturnToFollow();
                     break;
                 default:
+                    RestoreCruise(agent);
                     break;
             }
+        }
+
+        /// <summary>Puts walk speed back to what it was before this carry.</summary>
+        public void Release(CompanionBrain alien)
+        {
+            if (alien == null || !tuned)
+            {
+                return;
+            }
+
+            var agent = alien.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            RestoreCruise(agent);
+        }
+
+        private void CaptureCruise(UnityEngine.AI.NavMeshAgent agent)
+        {
+            if (tuned || agent == null)
+            {
+                return;
+            }
+
+            cruiseSpeed = agent.speed;
+            tuned = true;
+        }
+
+        private void RestoreCruise(UnityEngine.AI.NavMeshAgent agent)
+        {
+            if (!tuned)
+            {
+                return;
+            }
+
+            if (agent != null && cruiseSpeed >= 0f)
+            {
+                agent.speed = cruiseSpeed;
+            }
+
+            tuned = false;
+            cruiseSpeed = -1f;
         }
     }
 }

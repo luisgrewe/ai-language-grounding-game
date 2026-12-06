@@ -10,7 +10,6 @@ namespace GroundingGame.Careful
         Normal = 0,
         Slow = 1,
         Cradle = 2,
-        AvoidCrowd = 3,
         Refuse = 4
     }
 
@@ -142,10 +141,6 @@ namespace GroundingGame.Careful
                 else if ((situation.hazards & HazardTags.Alive) != 0)
                 {
                     action = HandlingAction.Slow;
-                }
-                else if ((situation.hazards & HazardTags.Hazard) != 0)
-                {
-                    action = HandlingAction.AvoidCrowd;
                 }
             }
 

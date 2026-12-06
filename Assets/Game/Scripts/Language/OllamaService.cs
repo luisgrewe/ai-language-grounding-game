@@ -131,7 +131,7 @@ namespace GroundingGame.Language
         }
 
         [SerializeField] private string baseUrl = "http://localhost:11434";
-        [SerializeField] private string model = "qwen2.5:7b-instruct";
+        [SerializeField] private string model = "qwen3:4b";
 
         private readonly List<LlmHandle> queue = new List<LlmHandle>();
         private readonly List<LlmTrace> traces = new List<LlmTrace>();

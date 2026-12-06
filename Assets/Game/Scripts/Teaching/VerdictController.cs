@@ -61,13 +61,21 @@ namespace GroundingGame.Teaching
             else if (keyboard.rKey.wasPressedThisFrame && companion != null && companion.IsBusy)
             {
                 string word = companion.LastFetchWord;
-                InteractableObject wrongItem = companion.LastGuess.target;
+                InteractableObject wrongItem = companion.LastGuess != null ? companion.LastGuess.target : null;
+                if (knowledge != null && wrongItem != null)
+                {
+                    knowledge.RejectExample(word, wrongItem.ObjectId);
+                }
+
                 companion.ReturnCarriedHome();
                 companion.ReturnToFollow();
                 if (!string.IsNullOrEmpty(word))
                 {
                     Begin(word, wrongItem);
-                    companion.SayInstruction("Point at the item you meant and press E.", SpeechTone.Neutral, word);
+                    string line = wrongItem != null
+                        ? "Not that one. I will not grab it for \"" + word + "\" again. Point at the item you meant and press E."
+                        : "Point at the item you meant and press E.";
+                    companion.SayInstruction(line, SpeechTone.Neutral, word);
                 }
                 else
                 {

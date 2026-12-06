@@ -9002,7 +9002,7 @@ MonoBehaviour:
   debrief: {fileID: 1215550840}
   pauseMenu: {fileID: 44554511}
   useLocalLlm: 1
-  ollamaModel: qwen2.5:7b-instruct
+  ollamaModel: qwen3:4b
 --- !u!114 &1195082720
 MonoBehaviour:
   m_ObjectHideFlags: 0

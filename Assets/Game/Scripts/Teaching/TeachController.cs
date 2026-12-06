@@ -148,20 +148,7 @@ namespace GroundingGame.Teaching
                     companion.Mischief.NoteWord(normalized);
                 }
 
-                switch (report.outcome)
-                {
-                    case TeachOutcome.NewWord:
-                        companion.SayFormat(BarkLibrary.Taught, SpeechTone.Happy, normalized);
-                        break;
-                    case TeachOutcome.HypothesisNarrowed:
-                        companion.SayFormat(BarkLibrary.Narrowed, SpeechTone.Confident, normalized);
-                        break;
-                    case TeachOutcome.AlreadyKnown:
-                        companion.Say(
-                            string.Format("I already know that one is a \"{0}\".", normalized),
-                            SpeechTone.Neutral);
-                        break;
-                }
+                companion.ReactToTeaching(normalized, report.outcome, target);
 
                 if (FeatureFlags.Flavour && !TextSafety.IsAcceptableTeachWord(normalized))
                 {

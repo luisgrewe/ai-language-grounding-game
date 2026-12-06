@@ -930,6 +930,10 @@ namespace GroundingGame.Stall
             if (knowledge != null && !string.IsNullOrEmpty(attempt.word))
             {
                 knowledge.RecordTest(attempt.word, false);
+                if (item != null)
+                {
+                    knowledge.RejectExample(attempt.word, item.ObjectId);
+                }
             }
 
             ConsequenceEvent consequence = consequences != null ? consequences.ResolveMishandling(item) : null;

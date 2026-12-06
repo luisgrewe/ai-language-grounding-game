@@ -265,6 +265,45 @@ namespace GroundingGame.Knowledge
             };
         }
 
+        /// <summary>
+        /// The player stopped this object, or handed it over and it was wrong. It becomes a
+        /// counterexample for the word. The hypothesis stays put until they point at what they meant.
+        /// </summary>
+        public bool RejectExample(string word, string objectId)
+        {
+            string key = ConceptMatcher.Normalize(word);
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(objectId))
+            {
+                return false;
+            }
+
+            VocabularyEntry entry;
+            if (!entries.TryGetValue(key, out entry) || entry.hypothesis == null)
+            {
+                return false;
+            }
+
+            ConceptHypothesis hypothesis = entry.hypothesis;
+            bool changed = false;
+            if (!hypothesis.negativeExamples.Contains(objectId))
+            {
+                hypothesis.negativeExamples.Add(objectId);
+                changed = true;
+            }
+
+            if (hypothesis.positiveExamples.Remove(objectId))
+            {
+                changed = true;
+            }
+
+            if (changed)
+            {
+                RaiseChanged();
+            }
+
+            return true;
+        }
+
         public void RecordTest(string word, bool correct)
         {
             VocabularyEntry entry = Find(word);

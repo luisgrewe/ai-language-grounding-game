@@ -346,7 +346,13 @@ namespace GroundingGame.Companion
             }
         }
 
-        public void Exit(CompanionBrain brain) { }
+        public void Exit(CompanionBrain brain)
+        {
+            if (brain.Care != null)
+            {
+                brain.Care.Release(brain);
+            }
+        }
     }
 
     /// <summary>It got one right and would like everybody to know.</summary>
