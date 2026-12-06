@@ -1,5 +1,6 @@
 using GroundingGame.Knowledge;
 using GroundingGame.Stall;
+using GroundingGame.Teaching;
 using GroundingGame.World;
 using NUnit.Framework;
 
@@ -38,6 +39,72 @@ namespace GroundingGame.EditorTests
             Assert.IsTrue(ShiftFeatures.TryGetAxis("large", out axis));
             Assert.AreEqual(GeneralizationAxis.Size, axis);
             Assert.IsFalse(ShiftFeatures.TryGetAxis("lamp", out axis));
+        }
+
+        [Test]
+        public void SelectorRoutesColorAndSizeWordsToTheirOwnColumns()
+        {
+            Assert.AreEqual("color", ShiftFeatures.AxisLabel("blue"));
+            Assert.AreEqual("size", ShiftFeatures.AxisLabel("small"));
+            Assert.AreEqual("blue", ShiftFeatures.TargetWordForSelection(null, "BLUE"));
+            Assert.AreEqual("small", ShiftFeatures.TargetWordForSelection("SMALL", "BLUE"));
+        }
+
+        [Test]
+        public void TeachingPhraseExtractsAndGroundsOneFeature()
+        {
+            var blueCube = new ObjectDescriptor(ColorTag.Blue, ShapeTag.Cube, SizeTag.Medium, CategoryTag.None, 0.5f);
+            string word;
+            string reason;
+            GeneralizationAxis axis;
+
+            Assert.IsTrue(TeachingPhraseInterpreter.TryParse(
+                "{\"feature_word\":\"blue\"}",
+                "This is a nice blue crate.",
+                blueCube,
+                out word,
+                out axis,
+                out reason));
+            Assert.AreEqual("blue", word);
+            Assert.AreEqual(GeneralizationAxis.Color, axis);
+
+            var smallItem = new ObjectDescriptor(ColorTag.Red, ShapeTag.Capsule, SizeTag.Small, CategoryTag.None, 0.5f);
+            Assert.IsTrue(TeachingPhraseInterpreter.TryParse(
+                "{\"feature_word\":\"small\"}",
+                "This is a small object.",
+                smallItem,
+                out word,
+                out axis,
+                out reason));
+            Assert.AreEqual("small", word);
+            Assert.AreEqual(GeneralizationAxis.Size, axis);
+
+            Assert.IsFalse(TeachingPhraseInterpreter.TryParse(
+                "{\"feature_word\":\"blue\"}",
+                "That is red and small.",
+                blueCube,
+                out word,
+                out axis,
+                out reason));
+            StringAssert.Contains("one color", reason);
+        }
+
+        [Test]
+        public void TeachingPhraseRejectsFeatureThatDoesNotMatchThePointedItem()
+        {
+            var redCube = new ObjectDescriptor(ColorTag.Red, ShapeTag.Cube, SizeTag.Medium, CategoryTag.None, 0.5f);
+            string word;
+            string reason;
+            GeneralizationAxis axis;
+
+            Assert.IsFalse(TeachingPhraseInterpreter.TryParse(
+                "{\"feature_word\":\"blue\"}",
+                "That is a blue object.",
+                redCube,
+                out word,
+                out axis,
+                out reason));
+            StringAssert.Contains("doesn't match", reason);
         }
 
         [Test]

@@ -252,7 +252,8 @@ namespace GroundingGame.UI
                 key = "E";
                 action = "Teach \"" + word + "\"";
                 detail = FeatureLesson(word)
-                    ? "The teach prompt names the shelf example. Use that example, then press E. You are teaching what the feature means."
+                    ? "Use the shelf example and press E. Type the " + ShiftFeatures.AxisLabel(word) +
+                        " word or describe the " + ShiftFeatures.AxisLabel(word) + " naturally, then confirm the interpreted word."
                     : "Point at the " + word + " and press E. Type " + word + ". That is the word they are using.";
                 return;
             }
@@ -262,7 +263,7 @@ namespace GroundingGame.UI
             detail = awaitingRetry
                 ? "Press T and retry with the corrected meaning."
                 : FeatureLesson(word)
-                    ? "Press T to choose the feature word, a colour filter, and a customer."
+                    ? "Press T to choose a size, color, and customer."
                     : "Press T to choose an object, a colour, and a customer.";
         }
 

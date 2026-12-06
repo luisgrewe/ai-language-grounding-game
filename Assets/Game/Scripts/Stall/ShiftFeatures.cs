@@ -3,7 +3,7 @@ using GroundingGame.Knowledge;
 namespace GroundingGame.Stall
 {
     /// <summary>
-    /// Shift 2 teaches colour/size words as features, not shelf-object names. The T selector and
+    /// Shift 2 teaches color/size words as properties, not shelf-object names. The T selector and
     /// coach copy use this set (plus a learned Color/Size axis) so those words are not offered as
     /// if they were objects.
     /// </summary>
@@ -40,8 +40,25 @@ namespace GroundingGame.Stall
             }
         }
 
+        public static string AxisLabel(string word)
+        {
+            GeneralizationAxis axis;
+            if (!TryGetAxis(word, out axis))
+            {
+                return "word";
+            }
+
+            return axis == GeneralizationAxis.Color ? "color" : "size";
+        }
+
+        public static string TargetWordForSelection(string sizeWord, string colorWord)
+        {
+            string size = ConceptMatcher.Normalize(sizeWord);
+            return string.IsNullOrEmpty(size) ? ConceptMatcher.Normalize(colorWord) : size;
+        }
+
         /// <summary>
-        /// True when the word is in the authored feature set, or (on a feature shift) the alien has
+        /// True when the word is in the authored color/size set, or (on Shift 2) the alien has
         /// already locked onto a colour/size axis for it.
         /// </summary>
         public static bool IsFeatureConcept(string word, VocabularyEntry entry, bool featureShift)

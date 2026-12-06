@@ -112,6 +112,19 @@ namespace GroundingGame.UI
             }
         }
 
+        public void SetBusy(string hint)
+        {
+            if (field != null)
+            {
+                field.interactable = false;
+            }
+
+            if (hintLabel != null)
+            {
+                hintLabel.text = hint ?? string.Empty;
+            }
+        }
+
         /// <summary>The labels of the choice buttons currently shown, for layout checks.</summary>
         public List<TextMeshProUGUI> ChoiceLabels
         {
@@ -175,6 +188,7 @@ namespace GroundingGame.UI
                 }
             }
 
+            field.interactable = true;
             field.text = string.Empty;
 
             backdropRect.gameObject.SetActive(true);
@@ -306,6 +320,11 @@ namespace GroundingGame.UI
 
         private void Confirm()
         {
+            if (field == null || !field.interactable)
+            {
+                return;
+            }
+
             if (onStructuredConfirm != null)
             {
                 Action confirm = onStructuredConfirm;
@@ -362,6 +381,7 @@ namespace GroundingGame.UI
             if (field != null)
             {
                 field.DeactivateInputField();
+                field.interactable = true;
             }
 
             if (choices != null)

@@ -10,9 +10,9 @@ Product name in builds: **Stall 7**. Scene: `ColonyMarket`.
 |---|---|
 | Unity | **6000.6.2f1** (Unity 6) — see `ProjectSettings/ProjectVersion.txt` |
 | OS | Developed on macOS. Local Ollama scripts assume a Unix shell. |
-| Optional AI | [Ollama](https://ollama.com/) for free-text orders / flavour |
+| Optional AI | [Ollama](https://ollama.com/) for natural-language color/size teaching, free-text orders, and flavour |
 
-Without Ollama, the game still plays: **T** opens the three-field selector. Free-text (**F2**) falls back to simple templates when the LLM is offline; flavour needs Ollama.
+Without Ollama, the game still plays: **T** opens the three-field selector. Free-text (**F2**) falls back to simple templates when the LLM is offline; flavour needs Ollama. In Shift 2, single-word color/size teaching with **E** works offline, while natural-language color/size phrases need Ollama and player confirmation. The **T** selector separates learned Size and Color words; for example, blue appears under Color.
 
 ## Open & play
 
@@ -45,8 +45,8 @@ Check: `curl http://localhost:11434/api/tags`
 |---|---|
 | **WASD** | Move |
 | **Left click** | Pick up / hand over |
-| **E** | Teach a word (point at object first) |
-| **T** | Send order — structured selector (word / color / customer) |
+| **E** | Teach a word (point at object first); in Shift 2, describe its color or size and confirm the suggested word |
+| **T** | Send order — structured selector (Shift 2: size / color / customer) |
 | **F2** | Free-text order (type); toggle type ↔ choices in the order panel |
 | **1 / 2 / 3** | Cycle selector rows |
 | **Enter** | Confirm |
