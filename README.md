@@ -12,7 +12,7 @@ Product name in builds: **Stall 7**. Scene: `ColonyMarket`.
 | OS | Developed on macOS. Local Ollama scripts assume a Unix shell. |
 | Optional AI | [Ollama](https://ollama.com/) for natural-language color/size teaching, free-text orders, and flavour |
 
-Without Ollama, the same shifts, word blocks, corrections, and scoring still work. **F2** uses templates while the model is loading or offline. A typed order is always a draft: review the word, color, and recipient before pressing **Enter**. Generated dialogue and diary pages are labelled separately from their local fallbacks.
+Ollama is optional for basic gameplay, but required for the full AI-enhanced experience shown here. With a local model ready (default: `qwen3:4b`), Qwen can interpret free-text orders and sentence-based color/size lessons and write Zib's dialogue and shift reviews. Without Ollama, the same shifts, word blocks, corrections, and scoring still work: structured orders and one-word teaching remain available, **F2** uses templates while the model is loading or offline, and generated text uses local fallbacks. A typed order is always a draft: review the word, color, and recipient before pressing **Enter**. Generated dialogue and diary pages are labelled separately from their local fallbacks.
 Recent spoken lines are included as context for Qwen's flavour dialogue to encourage fresh reactions instead of repeated quips.
 
 ## Demo screenshots
