@@ -13,6 +13,15 @@ Product name in builds: **Stall 7**. Scene: `ColonyMarket`.
 | Optional AI | [Ollama](https://ollama.com/) for natural-language color/size teaching, free-text orders, and flavour |
 
 Without Ollama, the same shifts, word blocks, corrections, and scoring still work. **F2** uses templates while the model is loading or offline. A typed order is always a draft: review the word, color, and recipient before pressing **Enter**. Generated dialogue and diary pages are labelled separately from their local fallbacks.
+Recent spoken lines are included as context for Qwen's flavour dialogue to encourage fresh reactions instead of repeated quips.
+
+## Demo screenshots
+
+These screenshots show Qwen-generated content in the running game:
+
+![Brain View showing Zib's Qwen-generated wrench thought](docs/screenshots/brainview-qwen-thought.png)
+
+![Qwen-generated shift diary at the end of a shift](docs/screenshots/qwen-shift-diary.png)
 
 ## Open & play
 

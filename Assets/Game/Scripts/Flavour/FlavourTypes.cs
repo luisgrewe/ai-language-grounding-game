@@ -15,6 +15,7 @@ namespace GroundingGame.Flavour
         public string customerMood;
         public int streak;
         public List<string> recentWords;
+        public List<string> recentLines;
         public string plainGist;
     }
 
@@ -35,6 +36,9 @@ namespace GroundingGame.Flavour
 
         /// <summary>The moment in a few plain words, for prompts that restate it in another form.</summary>
         public string situation;
+
+        /// <summary>Recent spoken lines supplied to help the model avoid repeating itself.</summary>
+        public List<string> recentLines;
 
         /// <summary>Few-shot pairs of user message and model reply, sent before <see cref="user"/>.</summary>
         public List<string[]> examples;

@@ -658,7 +658,8 @@ namespace GroundingGame.Companion
                 shiftNumber = CurrentShift,
                 streak = MarketJuice.Streak,
                 plainGist = plainGist,
-                recentWords = RecentTaughtWords(3)
+                recentWords = RecentTaughtWords(3),
+                recentLines = Flavour != null ? Flavour.RecentLines : null
             };
 
             if (fetchRecipient != null)

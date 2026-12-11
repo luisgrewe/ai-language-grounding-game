@@ -14,7 +14,9 @@ namespace GroundingGame.Flavour
             "They teach you human words by pointing, then send you to fetch things, and you often get the " +
             "meaning wrong in a way that is funny. Your job is to make that moment fun and reactive. " +
             "Be cheerful, vain, and much too confident. The bullet list is what just happened in the game. " +
+            "Recent spoken lines are only there to help you avoid repeating their wording or joke; they are not current events. " +
             "React to those facts only. Do not invent a different word, object, or event. " +
+            "Vary your phrasing and joke shape. Do not echo or repeat the target word; if asked to name a newly taught word, say it once. " +
             "One short spoken line, in English only. No emojis, hashtags, quotation marks, or stage directions. Family-friendly. " +
             "Joke about the word and your own mistake, never about the player.";
 
@@ -25,6 +27,7 @@ namespace GroundingGame.Flavour
                 key = "gloat:" + serial,
                 label = "gloat",
                 situation = "the customer accepted the item you fetched; you are very pleased with yourself",
+                recentLines = beat != null ? beat.recentLines : null,
                 system = Persona,
                 user = "The customer just ACCEPTED the item you fetched.\n" + evidence.Facts() +
                        SceneFacts(beat, evidence) +
@@ -45,6 +48,7 @@ namespace GroundingGame.Flavour
                 key = "sulk:" + serial,
                 label = "sulk",
                 situation = "the customer rejected the item you fetched; it was wrong and you are sulking",
+                recentLines = beat != null ? beat.recentLines : null,
                 system = Persona,
                 user = "The customer just REJECTED the item you fetched; it was wrong.\n" + evidence.Facts() +
                        SceneFacts(beat, evidence) +
@@ -65,6 +69,7 @@ namespace GroundingGame.Flavour
                 key = "explain:" + serial,
                 label = "explain",
                 situation = "you are carrying an item to a customer and say why you picked it",
+                recentLines = beat != null ? beat.recentLines : null,
                 system = Persona,
                 user = "You are carrying an item to a customer. Explain to the player why you picked it.\n" +
                        evidence.Facts() +
@@ -105,6 +110,7 @@ namespace GroundingGame.Flavour
                 key = "taught:" + serial,
                 label = "taught",
                 situation = "the player just taught you a word by pointing at an object",
+                recentLines = beat != null ? beat.recentLines : null,
                 system = Persona,
                 user = "The player just taught you by pointing.\n" +
                        "- Word they taught: \"" + word + "\"\n" +
@@ -112,7 +118,8 @@ namespace GroundingGame.Flavour
                        (string.IsNullOrEmpty(context) ? string.Empty : context) +
                        SceneFacts(beat, null) +
                        "Write one vain, funny line of at most 14 words about THIS pointing and THIS word. " +
-                       "Mention \"" + word + "\" and make clear what was learned. If the context marks it as a feature, " +
+                       "Mention \"" + word + "\" once and make clear what was learned. Avoid calling the word fun just because it is a word; " +
+                       "make a fresh observation about the object or discovery. If the context marks it as a feature, " +
                        "describe that feature on the pointed object (for example, 'this cube is blue'), not as the object's name. " +
                        "Use only the stated descriptor; do not invent an object or category. Never tease the player.",
                 temperature = 0.95f,
@@ -146,11 +153,13 @@ namespace GroundingGame.Flavour
                 key = "idle:" + serial,
                 label = "idle",
                 situation = "you are waiting at the stall for the next order",
+                recentLines = beat != null ? beat.recentLines : null,
                 system = Persona,
                 user = "You are waiting at the stall for the next order. Words the player has taught you so far: " +
                        (knownWords.Count > 0 ? string.Join(", ", knownWords) : "none") +
                        ".\n" + SceneFacts(beat, null) +
                        "Say one short idle remark of at most 12 words, about the market or about those words. " +
+                       "Choose a fresh angle; do not list taught words or reuse a recent line's joke or opening. " +
                        "Be vain and funny; never tease the player.",
                 temperature = 1f,
                 numPredict = 40,
@@ -170,7 +179,8 @@ namespace GroundingGame.Flavour
             "You are Zib in a game, a cheerful vain alien the player is teaching. You can only use the allowed words " +
             "(the schema enforces this). Make a short, funny, broken but understandable sentence about the " +
             "situation, speaking as me. Match the joke shape of english_gist if given, not its English words. " +
-            "Use helper words for grammar. At most one alien noise. Tease the mistake type or your brilliance, never the player.";
+            "Use helper words for grammar. Vary sentence openings and joke shapes; do not echo a recent line. " +
+            "At most one alien noise. Tease the mistake type or your brilliance, never the player.";
 
         private static readonly string[][] ZibHappy =
         {
@@ -259,6 +269,23 @@ namespace GroundingGame.Flavour
                 facts.Append(",\"english_gist\":").Append(Language.OllamaService.Quote(plain));
             }
 
+            if (prompt.recentLines != null && prompt.recentLines.Count > 0)
+            {
+                facts.Append(",\"recent_lines\":[");
+                int firstRecent = System.Math.Max(0, prompt.recentLines.Count - 3);
+                for (int i = firstRecent; i < prompt.recentLines.Count; i++)
+                {
+                    if (i > firstRecent)
+                    {
+                        facts.Append(',');
+                    }
+
+                    facts.Append(Language.OllamaService.Quote(prompt.recentLines[i]));
+                }
+
+                facts.Append(']');
+            }
+
             if (evidence != null)
             {
                 facts.Append(",\"mistake_type\":").Append(Language.OllamaService.Quote(KindLabel(evidence)));
@@ -282,6 +309,7 @@ namespace GroundingGame.Flavour
                 examples = examples,
                 user = facts.ToString(),
                 situation = prompt.situation,
+                recentLines = prompt.recentLines,
                 schema = lexicon.Schema(),
                 temperature = 0.85f,
                 numPredict = 80,
@@ -399,6 +427,16 @@ namespace GroundingGame.Flavour
             if (!string.IsNullOrEmpty(beat.plainGist))
             {
                 builder.Append("- What this moment is (same facts, say it in your own words): ").Append(beat.plainGist).Append('\n');
+            }
+
+            if (beat.recentLines != null && beat.recentLines.Count > 0)
+            {
+                builder.Append("- Recent spoken lines to avoid repeating (not current events):\n");
+                int firstRecent = System.Math.Max(0, beat.recentLines.Count - 3);
+                for (int i = firstRecent; i < beat.recentLines.Count; i++)
+                {
+                    builder.Append("  - ").Append(beat.recentLines[i]).Append('\n');
+                }
             }
 
             return builder.ToString();

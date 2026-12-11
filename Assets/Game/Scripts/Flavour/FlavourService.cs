@@ -28,12 +28,15 @@ namespace GroundingGame.Flavour
         private readonly Dictionary<string, FlavourTicket> byKey = new Dictionary<string, FlavourTicket>();
         private readonly List<Waiter> waiters = new List<Waiter>();
         private readonly List<string> recent = new List<string>();
+        private readonly List<string> recentSpoken = new List<string>();
 
         private IFlavourBackend backend;
         private int consecutiveFailures;
         private bool broken;
 
         public FlavourStats Stats { get { return stats; } }
+
+        public List<string> RecentLines { get { return new List<string>(recentSpoken); } }
 
         public IFlavourBackend Backend { get { return backend; } }
 
@@ -458,9 +461,11 @@ namespace GroundingGame.Flavour
         private void Remember(string text)
         {
             recent.Add(TextSafety.Fold(text));
+            recentSpoken.Add(text);
             if (recent.Count > RecentMemory)
             {
                 recent.RemoveAt(0);
+                recentSpoken.RemoveAt(0);
             }
         }
 
