@@ -41,6 +41,7 @@ namespace GroundingGame.UI
         private const float MaxLineHeight = 132f;
         private const float MaxTaughtLineHeight = 156f;
         private const float MaxGlossHeight = 56f;
+        private const float HudTopClearance = 242f;
         private const string TranslatorPrefix = "Translator: ";
         private const float TaughtLineSize = 22f;
         private const float PlainLineSize = 18f;
@@ -429,10 +430,8 @@ namespace GroundingGame.UI
             float halfHeight = card.rect.height * 0.5f;
 
             float clampedX = Mathf.Clamp(local.x, bounds.xMin + halfWidth, bounds.xMax - halfWidth);
-            // The top strip belongs to the ledger and the assistant card, so the bubble stops short
-            // of it instead of covering the numbers it is talking about.
             float bottom = bounds.yMin + halfHeight + 16f;
-            float top = bounds.yMax - halfHeight - 16f;
+            float top = bounds.yMax - halfHeight - 16f - HudTopClearance;
             float clampedY = bottom <= top ? Mathf.Clamp(local.y, bottom, top) : bounds.center.y;
 
             card.anchoredPosition = new Vector2(clampedX, clampedY);

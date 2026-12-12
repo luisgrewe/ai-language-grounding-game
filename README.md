@@ -96,7 +96,3 @@ Flavour can also be toggled in the pause menu. Flags are logged per shift for pl
 - **EditMode tests:** Window → General → Test Runner → EditMode.
 - **Offline smoke gate:** build the desktop player and run with `-ggsmoke` (on Windows, for example `.\Stall7.exe -ggsmoke -logFile smoke.log`). Includes real keyboard input, navigation, corrections, all five Shift 2 orders, and debrief. The log ends with `[Smoke] N passed, M failed`. Run again with `-ggsmokereload` to check persistence. These modes use the separate `validation-smoke` profile, never the player's normal save.
 - **Live Ollama checks:** run the same player with `-gglive -logFile live.log` on the model machine. The `[Live]` report checks invented words, recipient, color-only orders, a blue teaching phrase, and an actual three-bullet model review for a fixed shift. A missing model or failed semantic check exits nonzero. Live checks and UI audits use a separate validation profile.
-
-## Docs
-
-- `PROGRESS_SINCE_SPRINT2.md` — private working log (**gitignored**; not in the repo for teammates who only clone)

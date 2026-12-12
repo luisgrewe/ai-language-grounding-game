@@ -36,6 +36,7 @@ namespace GroundingGame.UI
         {
             public RectTransform root;
             public CanvasGroup group;
+            public string message;
             public float expiresAt;
             public float height;
         }
@@ -265,6 +266,7 @@ namespace GroundingGame.UI
 
             stateChipLabel = UiFactory.Label(stateChip.transform, "Label", "IDLE", UiTheme.SizeTiny, TextAlignmentOptions.Center, UiTheme.Cyan, FontStyles.Bold, 4f, false);
             UiFactory.Stretch(stateChipLabel.rectTransform);
+            UiFactory.FitOneLine(stateChipLabel, 9f);
 
             vocabLabel = UiFactory.Label(card, "Vocab", "0 words taught", UiTheme.SizeHeading, TextAlignmentOptions.TopLeft, UiTheme.Ink, FontStyles.Bold, 0f, false);
             UiFactory.Place(vocabLabel.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(24f, -72f), new Vector2(-24f, -40f));
@@ -740,6 +742,16 @@ namespace GroundingGame.UI
                 return;
             }
 
+            for (int i = 0; i < toasts.Count; i++)
+            {
+                if (toasts[i].root != null && toasts[i].message == message)
+                {
+                    toasts[i].expiresAt = Time.time + 5.5f;
+                    toasts[i].group.alpha = 1f;
+                    return;
+                }
+            }
+
             Color border = UiTheme.Cyan.Translucent(0.45f);
             Color glow = new Color(0f, 0f, 0f, 0f);
             if (message.IndexOf("Order filled", System.StringComparison.Ordinal) >= 0)
@@ -779,7 +791,7 @@ namespace GroundingGame.UI
 
             CanvasGroup group = UiFactory.Group(card.gameObject);
 
-            toasts.Add(new Toast { root = card, group = group, expiresAt = Time.time + 5.5f, height = height });
+            toasts.Add(new Toast { root = card, group = group, message = message, expiresAt = Time.time + 5.5f, height = height });
 
             UiTween.PopIn(card, 0.22f, 0.88f);
             UiTween.Fade(group, 0f, 1f, 0.16f);

@@ -69,7 +69,7 @@ namespace GroundingGame.UI
                 UiTheme.Violet.Translucent(0.12f),
                 18f);
 
-            UiFactory.Place(panel, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(24f, 120f), new Vector2(564f, -96f));
+            UiFactory.Place(panel, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(-189f, 120f), new Vector2(271f, -96f));
             group = UiFactory.Group(panel.gameObject);
             group.blocksRaycasts = false;
             group.interactable = false;

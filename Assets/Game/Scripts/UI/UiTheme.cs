@@ -9,6 +9,8 @@ namespace GroundingGame.UI
     /// </summary>
     public static class UiTheme
     {
+        private const char EllipsisCharacter = '\u2026';
+
         // --- Palette ------------------------------------------------------
 
         public static readonly Color Void = new Color32(0x07, 0x0B, 0x12, 0xFF);
@@ -84,7 +86,7 @@ namespace GroundingGame.UI
                     }
                 }
 
-                cachedFont = DefaultAsset();
+                cachedFont = WithEllipsis(DefaultAsset());
                 if (cachedFont != null)
                 {
                     return cachedFont;
@@ -93,7 +95,7 @@ namespace GroundingGame.UI
                 UnityEngine.Font builtin = Resources.GetBuiltinResource<UnityEngine.Font>("LegacyRuntime.ttf");
                 if (builtin != null)
                 {
-                    cachedFont = TMP_FontAsset.CreateFontAsset(builtin);
+                    cachedFont = WithEllipsis(TMP_FontAsset.CreateFontAsset(builtin));
                 }
 
                 return cachedFont;
@@ -122,12 +124,36 @@ namespace GroundingGame.UI
         {
             try
             {
-                return TMP_FontAsset.CreateFontAsset(family, "Regular", 90);
+                return WithEllipsis(TMP_FontAsset.CreateFontAsset(family, "Regular", 90));
             }
             catch
             {
                 return null;
             }
+        }
+
+        private static TMP_FontAsset WithEllipsis(TMP_FontAsset font)
+        {
+            if (font == null)
+            {
+                return null;
+            }
+
+            if (font.HasCharacter(EllipsisCharacter))
+            {
+                return font;
+            }
+
+            if (font.atlasPopulationMode != AtlasPopulationMode.Static &&
+                font.TryAddCharacters(EllipsisCharacter.ToString(), out string missingCharacters) &&
+                string.IsNullOrEmpty(missingCharacters) &&
+                font.HasCharacter(EllipsisCharacter))
+            {
+                return font;
+            }
+
+            Debug.LogWarning("UI font [" + font.name + "] does not contain the ellipsis glyph and cannot be used.", font);
+            return null;
         }
 
         /// <summary>

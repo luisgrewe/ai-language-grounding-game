@@ -126,7 +126,26 @@ namespace GroundingGame.Core
                 Canvas.ForceUpdateCanvases();
 
                 List<string> problems = LayoutProblems(canvas, view, screen);
-                Check("UI " + size + " " + page.name + ": every label inside its card and the screen", problems.Count == 0);
+                if (page.name == "brain" && ctx.Brain != null)
+                {
+                    AddOverlapProblems(ctx.Brain.Panel, new[] { "Ledger", "Mind", "Queue", "Feed" }, view, problems);
+                }
+
+                if (page.name == "hud")
+                {
+                    SpeechBubble bubble = Object.FindAnyObjectByType<SpeechBubble>();
+                    if (bubble != null && bubble.Card.gameObject.activeInHierarchy)
+                    {
+                        AddOverlapProblems(bubble.Card, new[] { "Ledger", "Mind" }, view, problems);
+                    }
+
+                    if (CountToastLabels("Repeated audit notice.") != 1)
+                    {
+                        problems.Add("repeated notices were not coalesced into one toast");
+                    }
+                }
+
+                Check("UI " + size + " " + page.name + ": text fits and overlays avoid the HUD", problems.Count == 0);
                 for (int i = 0; i < problems.Count && i < 8; i++)
                 {
                     report.AppendLine("          " + problems[i]);
@@ -140,6 +159,51 @@ namespace GroundingGame.Core
                 page.close(ctx);
                 yield return null;
             }
+        }
+
+        private static void AddOverlapProblems(RectTransform overlay, string[] hudElements, Camera view, List<string> problems)
+        {
+            GameHud hud = Object.FindAnyObjectByType<GameHud>();
+            if (hud == null)
+            {
+                return;
+            }
+
+            Rect overlayBox = ScreenRect(overlay, view);
+            foreach (string elementName in hudElements)
+            {
+                Transform element = hud.transform.Find(elementName);
+                if (element == null || !element.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                if (overlayBox.Overlaps(ScreenRect(element as RectTransform, view)))
+                {
+                    problems.Add(overlay.name + " overlaps HUD " + elementName);
+                }
+            }
+        }
+
+        private static int CountToastLabels(string message)
+        {
+            GameHud hud = Object.FindAnyObjectByType<GameHud>();
+            Transform feed = hud != null ? hud.transform.Find("Feed") : null;
+            if (feed == null)
+            {
+                return 0;
+            }
+
+            int count = 0;
+            foreach (TMP_Text label in feed.GetComponentsInChildren<TMP_Text>())
+            {
+                if (label.text == message)
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         private static void FinishTyping()
@@ -423,6 +487,8 @@ namespace GroundingGame.Core
 
         private IEnumerator OpenHudPage(GameContext ctx)
         {
+            ctx.Companion.Hint("Repeated audit notice.");
+            ctx.Companion.Hint("Repeated audit notice.");
             ctx.Companion.Hint("Thinking it over. Press T to choose instead.");
             ctx.Companion.Hint(LongLine + " " + LongLine);
             ctx.Companion.Hint("It learned \"" + LongWord + "\" for fetching, but will not use it in anything it says.");
