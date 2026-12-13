@@ -307,16 +307,17 @@ namespace GroundingGame.UI
                 return;
             }
 
+            if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
+            {
+                Confirm();
+                return;
+            }
+
             if (cycleChoice.Count == 3)
             {
                 if (keyboard.digit1Key.wasPressedThisFrame) cycleChoice[0]();
                 if (keyboard.digit2Key.wasPressedThisFrame) cycleChoice[1]();
                 if (keyboard.digit3Key.wasPressedThisFrame) cycleChoice[2]();
-            }
-
-            if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
-            {
-                Confirm();
             }
         }
 

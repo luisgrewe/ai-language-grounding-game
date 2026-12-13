@@ -2,6 +2,7 @@ using System.Collections;
 using System.IO;
 using System.Text;
 using GroundingGame.Knowledge;
+using GroundingGame.Language;
 using GroundingGame.Persistence;
 using GroundingGame.Player;
 using GroundingGame.Stall;
@@ -295,6 +296,7 @@ namespace GroundingGame.Core
             if (field.gameObject.activeInHierarchy)
             {
                 field.text = "fetch the " + TestWord;
+                yield return PressKey(Key.Enter);
             }
             else
             {
@@ -304,8 +306,31 @@ namespace GroundingGame.Core
                 }
 
                 Check("the taught word is available in the order prompt", prompt.SelectedTarget == TestWord);
+                yield return PressKey(Key.Digit2);
+                Check("BLUE is visible before confirming the selector",
+                    prompt.ChoiceLabels.Exists(label => label.text == "BLUE"));
+
+                ActionProposal submitted = null;
+                System.Action<ActionProposal> captureSubmission = proposal => submitted = proposal;
+                ctx.Instruct.InstructionIssued += captureSubmission;
+                Keyboard keyboard = Keyboard.current;
+                if (keyboard == null)
+                {
+                    ctx.Instruct.InstructionIssued -= captureSubmission;
+                    ctx.Instruct.CancelPrompt();
+                    Check("a keyboard device exists for simultaneous selector input", false);
+                    yield break;
+                }
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Digit2, Key.Enter));
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                ctx.Instruct.InstructionIssued -= captureSubmission;
+
+                Check("Enter submits the visible color when a color-cycle key arrives in the same frame",
+                    submitted != null && submitted.color == "BLUE");
             }
-            yield return PressKey(Key.Enter);
 
             Check("instruct prompt closed", !prompt.IsOpen);
             Check("giving an order does not also grab an object", ctx.Carry.Carried == null);
@@ -736,6 +761,16 @@ namespace GroundingGame.Core
                 yield break;
             }
 
+            string differentPrefill = string.Equals(word, TestWord, System.StringComparison.OrdinalIgnoreCase)
+                ? "snorf"
+                : TestWord;
+            if (!ctx.Knowledge.Knows(differentPrefill))
+            {
+                ctx.Knowledge.Teach(differentPrefill, AnchorId, WorldRegistry.DescriptorFor(AnchorId));
+            }
+
+            ctx.Instruct.NoteTeachPrefill(differentPrefill, true);
+
             int servedBefore = ctx.Metrics != null ? ctx.Metrics.ordersServed : 0;
             int missedBefore = ctx.Metrics != null ? ctx.Metrics.misinterpretations : 0;
 
@@ -743,10 +778,9 @@ namespace GroundingGame.Core
             System.Action<string, InteractableObject> onCorrection = (w, o) => correctionOffered = true;
             ctx.Stall.CorrectionRequested += onCorrection;
 
-            // Delegate, then stand back and let it be wrong if it wants to be.
-            // Teaching while a customer is present (want board) should prefill column 1.
+            // A just-taught word remains available, but a known customer request is the safer default.
             Check("teach-with-customer arms a T word prefill",
-                ctx.Instruct.PendingPrefillWord == word);
+                ctx.Instruct.PendingPrefillWord == differentPrefill);
             Check("stall treats the waiter as present for T",
                 ctx.Stall != null && ctx.Stall.FindPresent() != null);
 
@@ -769,14 +803,8 @@ namespace GroundingGame.Core
             }
             else
             {
-                Check("T opens with the just-taught word prefilled", orderPrompt.SelectedTarget == word);
-
-                for (int choice = 0; choice < 64 && orderPrompt.SelectedTarget != word; choice++)
-                {
-                    yield return PressKey(Key.Digit1);
-                }
-
-                Check("the taught order word is selectable", orderPrompt.SelectedTarget == word);
+                Check("T defaults to the current customer's known request over a different taught word",
+                    orderPrompt.SelectedTarget == word);
             }
             yield return PressKey(Key.Enter);
 

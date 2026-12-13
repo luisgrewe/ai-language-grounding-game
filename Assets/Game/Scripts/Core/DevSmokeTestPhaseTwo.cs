@@ -265,6 +265,25 @@ namespace GroundingGame.Core
             stub.ByLabel["idle (taught words)"] = "{\"words\":[\"hrrm\",\"...\",\"" + TestWord + "\",\"?\"]}";
             ctx.Flavour.ResetForShift();
 
+            stub.DelayByLabel["idle (taught words)"] = 5f;
+            int generatedBefore = ctx.Flavour.Stats.generated;
+            int shownBefore = ctx.Flavour.Stats.shown;
+            own.Clear();
+            if (bubble != null)
+            {
+                bubble.Clear();
+            }
+
+            alien.SayIdle("Hmm.");
+            Check("the bubble shows a thinking cue while a spoken model reply is pending",
+                own.Count == 0 && bubble != null && bubble.Showing == "…");
+            yield return new WaitForSecondsRealtime(5.2f);
+            Check("the delayed model idle reply replaces the thinking cue",
+                ctx.Flavour.Stats.generated == generatedBefore + 1 &&
+                ctx.Flavour.Stats.shown == shownBefore + 1 &&
+                own.Count == 1 && own[0][1] != null && bubble != null && bubble.ShowingGloss == own[0][1]);
+            stub.DelayByLabel.Remove("idle (taught words)");
+
             own.Clear();
             stub.Labels.Clear();
             alien.ReturnToFollow();
@@ -405,6 +424,8 @@ namespace GroundingGame.Core
             /// <summary>Standing replies by prompt label, used before the scripted queue.</summary>
             public readonly Dictionary<string, string> ByLabel = new Dictionary<string, string>();
 
+            public readonly Dictionary<string, float> DelayByLabel = new Dictionary<string, float>();
+
             public readonly List<string> Labels = new List<string>();
 
             public object Send(FlavourPrompt prompt, System.Action<FlavourReply> done)
@@ -415,7 +436,12 @@ namespace GroundingGame.Core
                 var token = new object();
                 string standing;
                 Scripted next = ByLabel.TryGetValue(prompt.label, out standing)
-                    ? new Scripted { delay = 0.1f, ok = true, content = standing }
+                    ? new Scripted
+                    {
+                        delay = DelayByLabel.TryGetValue(prompt.label, out float delay) ? delay : 0.1f,
+                        ok = true,
+                        content = standing
+                    }
                     : script.Count > 0 ? script.Dequeue() : new Scripted { delay = 0.05f, ok = false };
                 host.StartCoroutine(Reply(token, next, done));
                 return token;

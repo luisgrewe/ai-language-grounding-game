@@ -842,11 +842,16 @@ namespace GroundingGame.Core
                 return;
             }
 
-            // Prefer a just-taught word (customer was already present) over the unknown-order hint.
+            // Keep the selector aligned with a known request; use the just-taught word as a fallback.
             string prefill = instruct.PendingPrefillWord;
+            string requestedWord = stall.FindPresent()?.Order?.requestedWord;
+            bool requestIsKnown = !string.IsNullOrEmpty(requestedWord) &&
+                ctx.Knowledge != null && ctx.Knowledge.Knows(requestedWord);
             OpenStructuredPrompt(new ActionProposal
             {
-                targetWord = !string.IsNullOrEmpty(prefill) ? prefill : stall.FindPresent()?.Order?.requestedWord
+                targetWord = requestIsKnown
+                    ? requestedWord
+                    : !string.IsNullOrEmpty(prefill) ? prefill : requestedWord
             });
         }
 

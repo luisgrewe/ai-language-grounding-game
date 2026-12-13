@@ -139,10 +139,6 @@ namespace GroundingGame.Core
                         AddOverlapProblems(bubble.Card, new[] { "Ledger", "Mind" }, view, problems);
                     }
 
-                    if (CountToastLabels("Repeated audit notice.") != 1)
-                    {
-                        problems.Add("repeated notices were not coalesced into one toast");
-                    }
                 }
 
                 Check("UI " + size + " " + page.name + ": text fits and overlays avoid the HUD", problems.Count == 0);
@@ -489,6 +485,7 @@ namespace GroundingGame.Core
         {
             ctx.Companion.Hint("Repeated audit notice.");
             ctx.Companion.Hint("Repeated audit notice.");
+            Check("repeated notices coalesce into one toast", CountToastLabels("Repeated audit notice.") == 1);
             ctx.Companion.Hint("Thinking it over. Press T to choose instead.");
             ctx.Companion.Hint(LongLine + " " + LongLine);
             ctx.Companion.Hint("It learned \"" + LongWord + "\" for fetching, but will not use it in anything it says.");

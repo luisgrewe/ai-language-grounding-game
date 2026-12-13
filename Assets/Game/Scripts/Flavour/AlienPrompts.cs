@@ -9,6 +9,9 @@ namespace GroundingGame.Flavour
     /// </summary>
     public static class AlienPrompts
     {
+        private const float SpokenTimeoutSeconds = 30f;
+        private const float SpokenQueueSeconds = 30f;
+
         public const string Persona =
             "You are Zib in a game. The player is playing with you right now at a space-colony market stall. " +
             "They teach you human words by pointing, then send you to fetch things, and you often get the " +
@@ -36,7 +39,8 @@ namespace GroundingGame.Flavour
                 temperature = 0.95f,
                 numPredict = 48,
                 maxChars = 100,
-                maxQueueSeconds = 15f,
+                timeoutSeconds = SpokenTimeoutSeconds,
+                maxQueueSeconds = SpokenQueueSeconds,
                 validate = ShortLine(18)
             };
         }
@@ -57,7 +61,8 @@ namespace GroundingGame.Flavour
                 temperature = 0.95f,
                 numPredict = 48,
                 maxChars = 100,
-                maxQueueSeconds = 15f,
+                timeoutSeconds = SpokenTimeoutSeconds,
+                maxQueueSeconds = SpokenQueueSeconds,
                 validate = ShortLine(18)
             };
         }
@@ -81,8 +86,8 @@ namespace GroundingGame.Flavour
                 temperature = 0.6f,
                 numPredict = 80,
                 maxChars = 170,
-                timeoutSeconds = 8f,
-                maxQueueSeconds = 20f,
+                timeoutSeconds = SpokenTimeoutSeconds,
+                maxQueueSeconds = SpokenQueueSeconds,
                 background = true,
                 validate = line =>
                 {
@@ -125,8 +130,8 @@ namespace GroundingGame.Flavour
                 temperature = 0.95f,
                 numPredict = 48,
                 maxChars = 100,
-                timeoutSeconds = 8f,
-                maxQueueSeconds = 12f,
+                timeoutSeconds = SpokenTimeoutSeconds,
+                maxQueueSeconds = SpokenQueueSeconds,
                 background = true,
                 validate = line =>
                 {
@@ -164,7 +169,8 @@ namespace GroundingGame.Flavour
                 temperature = 1f,
                 numPredict = 40,
                 maxChars = 90,
-                maxQueueSeconds = 30f,
+                timeoutSeconds = SpokenTimeoutSeconds,
+                maxQueueSeconds = SpokenQueueSeconds,
                 validate = ShortLine(16)
             };
         }

@@ -61,8 +61,8 @@ namespace GroundingGame.Teaching
 
         /// <summary>
         /// One-shot word for the next T selector after a successful teach while a customer was
-        /// already present (arriving or waiting). On feature shifts this may be a colour/size word
-        /// for column 1. Cleared on confirm, cancel, or a later teach with nobody at the counter.
+        /// already present. It is a fallback when the customer's known request is not a better
+        /// default. On feature shifts this may be a colour/size word for column 1.
         /// </summary>
         public string PendingPrefillWord { get; private set; }
 
@@ -78,7 +78,7 @@ namespace GroundingGame.Teaching
         /// <summary>
         /// Remembers a just-taught word (object or feature) for the next order only when a customer
         /// was present at teach time (want-board visible: arriving or waiting). Teaching with an
-        /// empty counter clears any leftover prefill so it cannot stick.
+        /// empty counter clears any leftover fallback so it cannot stick.
         /// </summary>
         public void NoteTeachPrefill(string word, bool customerAlreadyPresent)
         {

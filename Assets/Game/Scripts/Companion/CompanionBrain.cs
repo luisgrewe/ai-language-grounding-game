@@ -97,6 +97,7 @@ namespace GroundingGame.Companion
         private FlavourTicket explainTicket;
         private FlavourTicket teachTicket;
         private int teachSerial;
+        private const float SpokenReplyWaitSeconds = 30f;
         private const string IdleGist = "Anything to fetch? I am ready, and magnificent.";
 
         private string gloatPlain;
@@ -104,6 +105,7 @@ namespace GroundingGame.Companion
         private int speechSeed;
         private FlavourTicket idleTicket;
         private int idleSerial;
+        private bool idleAwaiting;
 
         public float FollowDistance { get { return followDistance; } }
 
@@ -273,6 +275,8 @@ namespace GroundingGame.Companion
                 return;
             }
 
+            CancelIdleLine();
+
             if (!SpeaksInTaughtWords)
             {
                 RaiseSpoke(intent.plain, intent.tone, intent.label);
@@ -312,6 +316,8 @@ namespace GroundingGame.Companion
             {
                 return;
             }
+
+            CancelIdleLine();
 
             if (line.tokens != null && SpeaksInTaughtWords)
             {
@@ -624,6 +630,7 @@ namespace GroundingGame.Companion
                 return;
             }
 
+            CancelIdleLine();
             string explainPlain = LastEvidence.Template();
             SpeechTone tone = ToneFor(LastGuess != null ? LastGuess.kind : GuessKind.Salience);
             explainTicket = Flavour.Request(Voiced(
@@ -709,8 +716,8 @@ namespace GroundingGame.Companion
         }
 
         /// <summary>
-        /// Idle chatter: a model-written remark if one is already waiting, otherwise the canned
-        /// antic line. Either way the next remark starts being written in the background.
+        /// Idle chatter waits briefly for a model-written remark, keeping the bubble on its thinking
+        /// cue while the game remains responsive.
         /// </summary>
         public void SayIdle(string canned)
         {
@@ -720,30 +727,73 @@ namespace GroundingGame.Companion
                 return;
             }
 
-            if (idleTicket != null && idleTicket.state == FlavourTicketState.Ready)
+            if (idleAwaiting)
             {
-                SayLine(Flavour.Take(idleTicket, () => canned), SpeechTone.Neutral);
-                idleTicket = null;
+                return;
             }
-            else
+
+            if (idleTicket == null || (idleTicket.state != FlavourTicketState.Pending && idleTicket.state != FlavourTicketState.Ready))
+            {
+                idleTicket = RequestIdleLine();
+            }
+
+            if (idleTicket == null)
             {
                 Say(canned);
+                return;
             }
 
-            if (idleTicket == null || idleTicket.state != FlavourTicketState.Pending)
+            if (idleTicket.state == FlavourTicketState.Ready)
             {
-                var known = new System.Collections.Generic.List<string>();
-                foreach (string word in Knowledge.Words)
+                FlavourLine line = Flavour.Take(idleTicket, () => canned);
+                idleTicket = null;
+                SayLine(line, SpeechTone.Neutral);
+                return;
+            }
+
+            FlavourTicket ticket = idleTicket;
+            int serial = idleSerial;
+            idleAwaiting = true;
+            CueThinking?.Invoke(SpeechTone.Neutral);
+            Flavour.Await(ticket, SpokenReplyWaitSeconds, () => canned, line =>
+            {
+                if (serial != idleSerial || ticket != idleTicket)
                 {
-                    if (TextSafety.IsAcceptableTeachWord(word))
-                    {
-                        known.Add(word);
-                    }
+                    return;
                 }
 
-                idleTicket = Flavour.Request(Voiced(
-                    AlienPrompts.Idle(++idleSerial, known, BeatFor(IdleGist)), null, SpeechTone.Neutral, IdleGist));
+                idleAwaiting = false;
+                idleTicket = null;
+                SayLine(line, SpeechTone.Neutral);
+            });
+        }
+
+        private FlavourTicket RequestIdleLine()
+        {
+            var known = new System.Collections.Generic.List<string>();
+            foreach (string word in Knowledge.Words)
+            {
+                if (TextSafety.IsAcceptableTeachWord(word))
+                {
+                    known.Add(word);
+                }
             }
+
+            idleSerial++;
+            return Flavour.Request(Voiced(
+                AlienPrompts.Idle(idleSerial, known, BeatFor(IdleGist)), null, SpeechTone.Neutral, IdleGist));
+        }
+
+        private void CancelIdleLine()
+        {
+            idleSerial++;
+            idleAwaiting = false;
+            if (idleTicket != null && idleTicket.state == FlavourTicketState.Pending)
+            {
+                Flavour?.Cancel(idleTicket);
+            }
+
+            idleTicket = null;
         }
 
         private void DropVerdictLines()
@@ -769,6 +819,7 @@ namespace GroundingGame.Companion
             GuessEvidence evidence = LastEvidence;
             SpeechTone tone = ToneFor(guess.kind);
             string template = evidence != null ? evidence.Template() : guess.spokenReason;
+            CancelIdleLine();
             CueThinking?.Invoke(tone);
 
             Action<FlavourLine> say = line =>
@@ -782,11 +833,12 @@ namespace GroundingGame.Companion
             if (explainTicket != null &&
                 (explainTicket.state == FlavourTicketState.Pending || explainTicket.state == FlavourTicketState.Ready))
             {
-                Flavour.Await(explainTicket, 4f, () => template, say);
+                Flavour.Await(explainTicket, SpokenReplyWaitSeconds, () => template, say);
                 return;
             }
 
-            Flavour.Generate(Voiced(AlienPrompts.Explain(serial, evidence, BeatFor(template)), evidence, tone, template), 4f, () => template, say);
+            Flavour.Generate(Voiced(AlienPrompts.Explain(serial, evidence, BeatFor(template)), evidence, tone, template),
+                SpokenReplyWaitSeconds, () => template, say);
         }
 
         /// <summary>
@@ -799,14 +851,15 @@ namespace GroundingGame.Companion
             SpeechTone tone = outcome == TeachOutcome.HypothesisNarrowed
                 ? SpeechTone.Confident
                 : outcome == TeachOutcome.AlreadyKnown ? SpeechTone.Neutral : SpeechTone.Happy;
-            Say(canned, tone);
 
             if (!FeatureFlags.Flavour || Flavour == null || string.IsNullOrEmpty(word) ||
                 !TextSafety.IsAcceptableTeachWord(word))
             {
+                Say(canned, tone);
                 return;
             }
 
+            CancelIdleLine();
             if (teachTicket != null && teachTicket.state == FlavourTicketState.Pending)
             {
                 Flavour.Cancel(teachTicket);
@@ -818,13 +871,30 @@ namespace GroundingGame.Companion
                 null,
                 tone,
                 canned));
-            Flavour.Await(teachTicket, 3.5f, () => null, line =>
+
+            if (teachTicket == null)
             {
-                if (serial != teachSerial || line == null || !line.generated)
+                Say(canned, tone);
+                return;
+            }
+
+            if (teachTicket.state != FlavourTicketState.Pending)
+            {
+                FlavourLine ready = Flavour.Take(teachTicket, () => canned);
+                teachTicket = null;
+                SayLine(ready, tone);
+                return;
+            }
+
+            CueThinking?.Invoke(tone);
+            Flavour.Await(teachTicket, SpokenReplyWaitSeconds, () => canned, line =>
+            {
+                if (serial != teachSerial)
                 {
                     return;
                 }
 
+                teachTicket = null;
                 SayLine(line, tone);
             });
         }
@@ -916,11 +986,7 @@ namespace GroundingGame.Companion
                 return;
             }
 
-            string plain = gloatPlain ?? BarkLibrary.Pick(BarkLibrary.Gloat);
-            FlavourLine line = Flavour.Take(gloatTicket, () => plain);
-            gloatTicket = null;
-            DropVerdictLines();
-            SayLine(line, SpeechTone.Happy, null, new SpeechFacts { evidence = LastEvidence });
+            SayVerdictLine(true);
         }
 
         public void SaySulk()
@@ -931,11 +997,56 @@ namespace GroundingGame.Companion
                 return;
             }
 
-            string plain = sulkPlain ?? BarkLibrary.Pick(BarkLibrary.Sulk);
-            FlavourLine line = Flavour.Take(sulkTicket, () => plain);
-            sulkTicket = null;
-            DropVerdictLines();
-            SayLine(line, SpeechTone.Sad, null, new SpeechFacts { evidence = LastEvidence });
+            SayVerdictLine(false);
+        }
+
+        private void SayVerdictLine(bool accepted)
+        {
+            SpeechTone tone = accepted ? SpeechTone.Happy : SpeechTone.Sad;
+            string plain = accepted
+                ? gloatPlain ?? BarkLibrary.Pick(BarkLibrary.Gloat)
+                : sulkPlain ?? BarkLibrary.Pick(BarkLibrary.Sulk);
+            FlavourTicket ticket = accepted ? gloatTicket : sulkTicket;
+
+            if (ticket == null || ticket.state != FlavourTicketState.Pending)
+            {
+                FlavourLine line = Flavour.Take(ticket, () => plain);
+                if (accepted)
+                {
+                    gloatTicket = null;
+                }
+                else
+                {
+                    sulkTicket = null;
+                }
+
+                DropVerdictLines();
+                SayLine(line, tone, null, new SpeechFacts { evidence = LastEvidence });
+                return;
+            }
+
+            int serial = FetchSerial;
+            CancelIdleLine();
+            CueThinking?.Invoke(tone);
+            Flavour.Await(ticket, SpokenReplyWaitSeconds, () => plain, line =>
+            {
+                if (serial != FetchSerial)
+                {
+                    return;
+                }
+
+                if (accepted)
+                {
+                    gloatTicket = null;
+                }
+                else
+                {
+                    sulkTicket = null;
+                }
+
+                DropVerdictLines();
+                SayLine(line, tone, null, new SpeechFacts { evidence = LastEvidence });
+            });
         }
 
         public void ClearTarget()
