@@ -1,0 +1,31 @@
+\documentclass[tikz,border=5pt]{standalone}
+\usetikzlibrary{arrows.meta}
+\begin{document}
+\sffamily
+\begin{tikzpicture}[x=1cm,y=1cm,ink/.style={draw=blue!35!black,line width=.85pt},go/.style={ink,-{Stealth[length=2.2mm]}},state/.style={ink,rounded corners=3pt,fill=blue!6,minimum width=2.75cm,minimum height=.85cm,font=\bfseries},note/.style={font=\small,align=center,fill=white,inner sep=2pt}]
+\node[state] (f) at (0,0) {Follow};
+\node[state] (i) at (-5,0) {Idle};
+\node[state] (l) at (0,-2.2) {Listening};
+\node[state] (p) at (0,-4.4) {Fetching};
+\node[state] (d) at (0,-6.6) {Delivering};
+\node[state,fill=teal!13] (g) at (-3,-8.7) {Gloating};
+\node[state,fill=orange!14] (s) at (3,-8.7) {Sulking};
+\draw[go] (i.120) to[out=110,in=70,looseness=2.8] node[note,above]{Next activity} (i.60);
+\draw[go] (f.170) -- node[note,above]{Stay close} (i.10);
+\draw[go] (i.-10) -- node[note,below]{Move away} (f.190);
+\draw[go] (i) |- node[note,pos=.74]{Open prompt} (l);
+\draw[go] (f) -- node[note,right]{Open prompt} (l);
+\draw[go] (l) -- node[note,left]{Target resolved} (p);
+\draw[go] (p) -- node[note,left]{Review ends and\\pickup succeeds} (d);
+\draw[go] (d) -| node[note,pos=.72]{Accepted} (g);
+\draw[go] (d) -| node[note,pos=.72]{Rejected} (s);
+\draw[go] (6.6,-9.9) |- (f);
+\draw[go] (l) -- node[note]{Teaching ends, cancellation\\or no target} (6.6,-2.2);
+\draw[go] (p) -- node[note]{Interrupted or pickup fails} (6.6,-4.4);
+\draw[go] (d.east) -- ++(.35,0) |- node[note,pos=.75]{Stopped before handoff} (6.6,-5.7);
+\draw[ink] (g) |- (6.6,-9.9);
+\draw[ink] (s) -- (3,-9.9);
+\node[note] at (0,-9.9) {Reaction ends};
+\draw[go] (4.6,-9.9)--(5.5,-9.9);
+\end{tikzpicture}
+\end{document}

@@ -6,17 +6,18 @@ MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 1b0438d3edf384ec89127416f3dc8b2d, type: 3}
-  m_Name: Order_Large
+  m_Name: Order_GreenPlant
   m_EditorClassIdentifier: Assembly-CSharp::GroundingGame.Stall.OrderDefinition
-  requestedWord: large
+  requestedWord: plant
+  requiredColor: green
   acceptableObjectIds:
-  - shard_large
+  - plant
   phrasings:
-  - I need a large one.
-  - Do you have anything big?
-  - A large object, please.
-  reward: 26
+  - A green plant, please.
+  - Can I get a green plant?
+  reward: 28
   patienceSeconds: 90

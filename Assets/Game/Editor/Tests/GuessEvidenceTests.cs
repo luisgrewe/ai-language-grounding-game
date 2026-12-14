@@ -31,7 +31,7 @@ namespace GroundingGame.EditorTests
         [Test]
         public void PhraseUsesFeaturesNotNames()
         {
-            Assert.AreEqual("small purple capsule",
+            Assert.AreEqual("purple capsule",
                 GuessEvidence.Phrase(new ObjectDescriptor(ColorTag.Purple, ShapeTag.Capsule, SizeTag.Small, CategoryTag.Machinery, 0.5f)));
             Assert.AreEqual("green creature",
                 GuessEvidence.Phrase(new ObjectDescriptor(ColorTag.Green, ShapeTag.None, SizeTag.Medium, CategoryTag.Livestock, 0.5f)));

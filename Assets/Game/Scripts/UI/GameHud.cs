@@ -656,7 +656,8 @@ namespace GroundingGame.UI
             ticket.request = UiFactory.Label(
                 card,
                 "Request",
-                customer.Order != null ? customer.Order.requestedWord : customer.SpokenRequest,
+                "#" + ctx.Stall.SlotNumberFor(customer) + "  " +
+                    (customer.Order != null ? customer.Order.RequestLabel : customer.SpokenRequest),
                 32,
                 TextAlignmentOptions.TopLeft,
                 UiTheme.Amber,
@@ -666,6 +667,7 @@ namespace GroundingGame.UI
 
             UiFactory.Place(ticket.request.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -68f), new Vector2(-20f, -14f));
 
+            UiFactory.FitOneLine(ticket.request, 12f);
             ticket.statusChip = UiFactory.Graphic(card, "StatusChip", UiSprites.Fill(8), UiTheme.Amber.Translucent(0.18f));
             UiFactory.Place(ticket.statusChip.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(20f, 28f), new Vector2(230f, 50f));
 
@@ -675,7 +677,12 @@ namespace GroundingGame.UI
             ticket.patience = UiFactory.Bar(card, "Patience", UiTheme.Green, 4);
             UiFactory.Place(ticket.patience.transform.parent.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(20f, 14f), new Vector2(-20f, 21f));
 
-            tickets.Add(ticket);
+            // Match the numbered board even when a lower slot has been reused.
+            int number = ctx.Stall.SlotNumberFor(customer);
+            int index = tickets.FindIndex(t => ctx.Stall.SlotNumberFor(t.customer) > number);
+            if (index < 0) index = tickets.Count;
+            tickets.Insert(index, ticket);
+            card.SetSiblingIndex(index);
             UiTween.PopIn(card, 0.3f, 0.8f);
         }
 

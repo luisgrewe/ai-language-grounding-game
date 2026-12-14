@@ -1064,6 +1064,8 @@ namespace GroundingGame.Core
         {
             ShiftDefinition shift = ctx.Stall.CurrentShift;
             if (!Check("feature playthrough starts in shift two", ShiftFeatures.IsFeatureShift(shift))) yield break;
+            var requestedColors = new System.Collections.Generic.HashSet<string>();
+            if (!Check("one customer per color", shift.customerCount == ShiftFeatures.Words.Length)) yield break;
             bool checkedMismatch = false;
             Time.timeScale = 4f;
             try
@@ -1076,6 +1078,8 @@ namespace GroundingGame.Core
                     if (!Check("feature customer " + (i + 1) + " has stock", customer != null && FindStockFor(customer.Order) != null))
                         yield break;
                     string word = customer.Order.requestedWord;
+                    if (!Check("distinct supported color: " + word,
+                        ShiftFeatures.IsFeatureWord(word) && requestedColors.Add(word))) yield break;
                     if (!ctx.Knowledge.Knows(word))
                     {
                         if (!checkedMismatch)
@@ -1115,7 +1119,19 @@ namespace GroundingGame.Core
                 while (!report.IsOpen && Time.realtimeSinceStartup < end) yield return null;
                 if (Check("all five feature orders appear in a fresh shift report", report.IsOpen &&
                     ctx.Profile.shiftHistory[ctx.Profile.shiftHistory.Count - 1].ordersServed == shift.customerCount))
+                {
                     report.Continue();
+                    yield return new WaitForSeconds(1f);
+                    Check("shift three restores the complete shelf", ctx.Stall.CurrentShift.shiftNumber == 3 &&
+                        WorldRegistry.Fetchable().Count == 12);
+                    foreach (var item in WorldRegistry.Fetchable())
+                    {
+                        var stock = item.Carryable;
+                        Check(item.ObjectId + " stays on its own stand after restocking",
+                            Vector3.Distance(item.transform.position, stock.HomePosition) < 0.01f &&
+                            stock.GetComponent<Rigidbody>().isKinematic);
+                    }
+                }
             }
             finally
             {

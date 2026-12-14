@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace GroundingGame.Core
 {
@@ -26,6 +27,15 @@ namespace GroundingGame.Core
         public static bool PanelOpen
         {
             get { return captureCount > 0; }
+        }
+
+        public static int CustomerNumberPressed(Keyboard keyboard)
+        {
+            if (keyboard == null) return 0;
+            if (keyboard.digit1Key.wasPressedThisFrame || keyboard.numpad1Key.wasPressedThisFrame) return 1;
+            if (keyboard.digit2Key.wasPressedThisFrame || keyboard.numpad2Key.wasPressedThisFrame) return 2;
+            if (keyboard.digit3Key.wasPressedThisFrame || keyboard.numpad3Key.wasPressedThisFrame) return 3;
+            return 0;
         }
 
         public static void Capture()

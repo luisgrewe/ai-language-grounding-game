@@ -574,6 +574,7 @@ namespace GroundingGame.Flavour
             {
                 return null;
             }
+            if (customer.Order.HasColor) return customer.Order.RequestLabel;
             if (ShiftFeatures.IsFeatureWord(customer.Order.requestedWord)) return "any " + customer.Order.requestedWord + " item";
 
             string[] ids = customer.Order.acceptableObjectIds;

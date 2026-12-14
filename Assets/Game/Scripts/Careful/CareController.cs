@@ -65,16 +65,16 @@ namespace GroundingGame.Careful
 
             CareSituation situation = CareSituation.From(item, crowded, patience);
             CareProposal proposal = Memory.Nearest(situation);
-            if (FeatureFlags.CareProposer == CareProposer.Llm)
+            if (!proposal.fromMemory && FeatureFlags.CareProposer == CareProposer.Llm)
             {
                 if (Backend != null && Backend.IsReady)
                 {
                     int version = ++requestVersion;
-                    string facts = "Tags: " + situation.hazards + "; size: " + situation.size +
+                    string facts = "Tags: " + situation.hazards +
                         "; crowded: " + crowded + "; customer patience: " + Mathf.RoundToInt(100f * patience) +
                         "%; local suggestion: " + proposal.action + " (" + proposal.rationale + ")";
                     string body = Backend.BuildChatBody("Suggest how Zib should carry one market item. Use the facts and taught example if applicable. " +
-                        "Do not cradle large items. Prefer a safe delivery over refusing. Reply only with the specified JSON.",
+                        "Prefer a safe delivery over refusing. Reply only with the specified JSON.",
                         new List<string[]> { new[] { "user", facts } }, Schema, 0f, 40);
                     request = Backend.Submit(LlmLane.Instruction, "care proposal", "/api/chat", body, 6f, result =>
                     {
@@ -109,8 +109,7 @@ namespace GroundingGame.Careful
                 !string.Equals(choice.action, action.ToString(), StringComparison.OrdinalIgnoreCase) ||
                 !CareMemory.Applicable(action, situation) ||
                 (choice.confidence != "low" && choice.confidence != "medium" && choice.confidence != "high")) return null;
-            return new CareProposal { action = action, rationale = "Local model suggestion for this " + situation.size +
-                " item (" + situation.hazards + ").", confidence = choice.confidence, fromModel = true };
+            return new CareProposal { action = action, rationale = "Local model suggestion for this item (" + situation.hazards + ").", confidence = choice.confidence, fromModel = true };
         }
 
         private void Present(CareProposal proposal, CareSituation situation, Action<HandlingAction> continueWith)

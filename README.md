@@ -10,9 +10,9 @@ Product name in builds: **Stall 7**. Scene: `ColonyMarket`.
 |---|---|
 | Unity | **6000.6.2f1** (Unity 6) — see `ProjectSettings/ProjectVersion.txt` |
 | OS | Developed on macOS. Local Ollama scripts assume a Unix shell. |
-| Optional AI | [Ollama](https://ollama.com/) for natural-language color/size teaching, free-text orders, and flavour |
+| Optional AI | [Ollama](https://ollama.com/) for natural-language color teaching, free-text orders, and flavour |
 
-Ollama is optional for basic gameplay, but required for the full AI-enhanced experience shown here. With a local model ready (default: `qwen3:4b`), Qwen can interpret free-text orders and sentence-based color/size lessons and write Zib's dialogue and shift reviews. Without Ollama, the same shifts, word blocks, corrections, and scoring still work: structured orders and one-word teaching remain available, **F2** uses templates while the model is loading or offline, and generated text uses local fallbacks. A typed order is always a draft: review the word, color, and recipient before pressing **Enter**. Generated dialogue and diary pages are labelled separately from their local fallbacks.
+Ollama is optional for basic gameplay, but required for the full AI-enhanced experience shown here. With a local model ready (default: `qwen3:4b`), Qwen can interpret free-text orders and sentence-based color lessons and write Zib's dialogue and shift reviews. Without Ollama, the same shifts, word blocks, corrections, and scoring still work: structured orders and one-word teaching remain available, **F2** uses templates while the model is loading or offline, and generated text uses local fallbacks. A typed order is always a draft: review the word, color, and recipient before pressing **Enter**. Generated dialogue and diary pages are labelled separately from their local fallbacks.
 Recent spoken lines are included as context for Qwen's flavour dialogue to encourage fresh reactions instead of repeated quips.
 
 ## Demo screenshots
@@ -49,9 +49,17 @@ Check: `ollama list` should include that tag. On Windows, `curl.exe http://local
 
 ### Play one feature order
 
-When a Shift 2 customer asks for **something blue**, point at the **blue crate**, press **E**, type `blue` and press **Enter**. With Ollama ready, try `This crate is blue` instead: confirm the proposed **color** before it enters memory. Pointing at a red item and typing `blue` is rejected without changing memory. **Tab** lets you inspect the belief. Press **T**: leave Size at **ANY**, choose **BLUE** under Color and the waiting customer, then **Enter**. Or press **F2** and type `bring customer one something blue`; review before sending.
+When a Shift 2 customer asks for **something blue**, point at the **blue crate**, press **E**, type `blue` and press **Enter**. With Ollama ready, try `This crate is blue` instead: confirm the proposed **color** before it enters memory. Pointing at a red item and typing `blue` is rejected without changing memory. **Tab** lets you inspect the belief. Press **T**: choose **BLUE** under Color and the waiting customer, then **Enter**. Or press **F2** and type `bring customer one something blue`; review before sending.
 
-A customer asking for **small** accepts any small item, not just the small shard. A requested item is replenished if the last match was sold. **R** interrupts a wrong guess; point at the intended example and press **E**, then retry with **T**. **Esc** on a clarification or care choice cancels rather than choosing an answer. Success triggers Gloating and a wrong delivery triggers Sulking.
+Shift 2 asks for red, blue, yellow, green and purple once each in shuffled order. Teach green on the plant and Zib can also deliver the green berry. Press **1** to cycle colors and **2** to cycle customers. A requested item is replenished if the last match was sold. **R** interrupts a wrong guess; point at the intended example and press **E**, then retry with **T**. **Esc** on a clarification or care choice cancels rather than choosing an answer. Success triggers Gloating and a wrong delivery triggers Sulking.
+
+### Shifts 3–5
+
+- **3 · Color and Object** — Point at a red crate, press **E** and type `red crate`. Zib remembers the two words separately. If Zib already knows blue, try the blue crate using **T**. The first three shifts share one vocabulary. Short color-and-name lessons work offline.
+- **4 · Which Customer?** — Numbers refer to counter positions and are reused when customers leave. In **T**, press **1**, **2** or **3** to select that customer directly. Use **O** for object and **C** for color. Changing customer fills untouched fields and preserves your own choices. Confirm with **Enter**. In Shifts 4 and 5, while Zib is fetching or carrying an item, press **1**, **2** or **3** to redirect that same item to a customer. Press **T** to replace the whole order.
+- **5 · Fragile Friday** — Five orders cover the flask, power cell and critter, then repeat two of them. Confirm or change Zib's handling suggestion. Zib remembers choices for each hazard and whether the counter was crowded. Continue after the last report to replay this shift.
+
+Vocabulary and handling examples carry over between shifts and saved sessions unless you choose fresh memory. In the Unity Editor, recompiling scripts during Play Mode resumes from the start of the saved shift.
 
 At shift end the ledger appears immediately. Accuracy is correct **judged assistant deliveries** divided by all judged assistant deliveries; cancellations, player handovers, and timeouts aren't successes. Time to mark an item is separate from typed-order interpretation time. With flavour enabled, Zib's diary shows a local draft, then a model-written review if it passes the checks in time. Continuing never waits for Ollama. The next shift clears shift counters, not vocabulary or history.
 
@@ -61,10 +69,11 @@ At shift end the ledger appears immediately. Accuracy is correct **judged assist
 |---|---|
 | **WASD** | Move |
 | **Left click** | Pick up / hand over |
-| **E** | Teach a word (point at object first); in Shift 2, describe its color or size and confirm the suggested word |
-| **T** | Send order — structured selector (Shift 2: size / color / customer) |
+| **E** | Teach a word (point at object first); in Shift 2, describe its color and confirm the suggested word |
+| **T** | Send order — structured selector (Shift 2: color / customer) |
 | **F2** | Free-text order (type); toggle type ↔ choices in the order panel |
-| **1 / 2 / 3** | Cycle selector rows |
+| **1 / 2 / 3** | Cycle columns in Shifts 1–3. Select a customer by number in Shifts 4–5. |
+| **O / C** | Change object / color in the Shift 4–5 selector |
 | **Enter** | Confirm |
 | **R** | Interrupt / correct a wrong guess |
 | **Tab** | Vocabulary / beliefs |

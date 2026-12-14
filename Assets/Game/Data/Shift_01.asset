@@ -19,6 +19,9 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 41269fb4eea414da4a0907a02789f2a1, type: 2}
   - {fileID: 11400000, guid: 7c1e9a04b6d24f1a9e3c8b5d2a7f0146, type: 2}
   - {fileID: 11400000, guid: 3e8b1c7a5d9f4e2b8c6a0d4f1e7b3952, type: 2}
+  - {fileID: 11400000, guid: 1ed81815b1cff473e83050e58d2ccf09, type: 2}
+  - {fileID: 11400000, guid: f12458e8c395b430c9687830c4ff811c, type: 2}
+  - {fileID: 11400000, guid: a8d99c3828151411b9f8eee901ee46d9, type: 2}
   customerCount: 4
   maxSimultaneousCustomers: 1
   firstSpawnDelay: 4

@@ -1,0 +1,6 @@
+shift,title,orders_filled,expired,judged,accuracy_pct,error_pct,credits_delta,vocabulary_end,words_taught_counter,corrections_per_instruction,median_mark_seconds,claimed_pct,gap_pp,typed_requests,clarifications,bluffs,generated_lines
+1,First Words,4,0,4,100.0,0.0,72,3,3,0.1,0.76234,67.0,-33.0,0,0,0,0
+2,Five Colors,5,0,5,100.0,0.0,120,8,3,0.0,1.11533,78.66667,-21.33333,0,0,0,25
+3,Color and Object,4,1,4,100.0,0.0,112,10,1,0.0,0.89825,83.33333,-16.66667,0,0,0,16
+4,Which Customer?,6,0,6,100.0,0.0,168,10,0,0.0,0.98522,83.33333,-16.66667,0,0,0,18
+5,Fragile Friday,5,0,5,100.0,0.0,124,13,0,0.0,0.92079,88.0,-12.0,0,0,0,13

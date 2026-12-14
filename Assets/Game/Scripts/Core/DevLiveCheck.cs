@@ -337,7 +337,6 @@ namespace GroundingGame.Core
             if (item.Descriptor != null)
             {
                 evidence.featureWords.Add(item.Descriptor.color.ToString());
-                evidence.featureWords.Add(item.Descriptor.size.ToString());
             }
 
             return evidence;
@@ -440,7 +439,7 @@ namespace GroundingGame.Core
                 shiftNumber = 2, ordersServed = 5, wordsTaught = 4, vocabularySize = 6,
                 accuracy = 100f, claimedConfidence = 85f, overconfidenceGap = -15f
             };
-            facts.taughtWords.AddRange(new[] { "blue", "small", "large", "red" });
+            facts.taughtWords.AddRange(new[] { "blue", "red" });
             FlavourLine page = null;
             float started = Time.realtimeSinceStartup;
             ctx.Flavour.Generate(AlienPrompts.DiaryEnding(2, facts, facts.CallbackMoments(2), 3, 3),

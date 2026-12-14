@@ -114,6 +114,24 @@ namespace GroundingGame.Knowledge
             return new TeachReport { outcome = TeachOutcome.NewWord, entry = entry };
         }
 
+        public bool KnowsColor(string word)
+        {
+            var belief = Find(word)?.hypothesis;
+            return belief != null && belief.axisLocked && belief.axis == GeneralizationAxis.Color &&
+                belief.anchorDescriptor?.DescribeAxis(GeneralizationAxis.Color) == ConceptMatcher.Normalize(word);
+        }
+
+        public TeachReport TeachObject(string noun, string objectId, ObjectDescriptor descriptor)
+        {
+            var report = Teach(noun, objectId, descriptor);
+            if (report == null) return null;
+            // Keep prior examples, corrections and scores. Different kinds form an explicit set.
+            var belief = report.entry.hypothesis;
+            bool sameKind = ConceptMatcher.SameKind(belief.anchorDescriptor, descriptor);
+            StageBelief(noun, sameKind ? GeneralizationAxis.ObjectKind : GeneralizationAxis.Exact, true);
+            return report;
+        }
+
         public TeachReport TeachFeature(string word, string objectId, ObjectDescriptor descriptor, GeneralizationAxis axis)
         {
             TeachReport report = Teach(word, objectId, descriptor);
@@ -371,7 +389,6 @@ namespace GroundingGame.Knowledge
                 candidates.Add(new KeyValuePair<GeneralizationAxis, float>(GeneralizationAxis.Category, 0.20f));
             }
 
-            candidates.Add(new KeyValuePair<GeneralizationAxis, float>(GeneralizationAxis.Size, 0.10f));
             candidates.Add(new KeyValuePair<GeneralizationAxis, float>(GeneralizationAxis.Exact, 0.10f));
 
             return WeightedPick(candidates);
@@ -553,6 +570,12 @@ namespace GroundingGame.Knowledge
                         continue;
                     }
 
+                    // Preserve learned names from older saves without reviving size rules.
+                    if (entry.hypothesis.axis == GeneralizationAxis.Size)
+                    {
+                        if (key == "small" || key == "large") continue;
+                        entry.hypothesis.axis = GeneralizationAxis.Exact;
+                    }
                     entry.hypothesis.word = key;
                     entries[key] = entry;
                 }

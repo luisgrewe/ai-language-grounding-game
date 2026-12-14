@@ -25,6 +25,7 @@ namespace GroundingGame.Teaching
         private Coroutine watchdogRoutine;
 
         public StallController Stall { get; set; }
+        private KnowledgeBase knowledge;
         private SessionMetrics metrics;
         private CompanionBrain companion;
         private IInstructionInterpreter freeText;
@@ -62,15 +63,17 @@ namespace GroundingGame.Teaching
         /// <summary>
         /// One-shot word for the next T selector after a successful teach while a customer was
         /// already present. It is a fallback when the customer's known request is not a better
-        /// default. On feature shifts this may be a colour/size word for column 1.
+        /// default. On feature shifts this may be a colour word for column 1.
         /// </summary>
         public string PendingPrefillWord { get; private set; }
+        public string PendingPrefillColor { get; set; }
 
         public void Initialize(
             KnowledgeBase knowledgeBase,
             SessionMetrics sessionMetrics,
             CompanionBrain brain)
         {
+            knowledge = knowledgeBase;
             metrics = sessionMetrics;
             companion = brain;
         }
@@ -88,11 +91,13 @@ namespace GroundingGame.Teaching
                 return;
             }
 
+            PendingPrefillColor = null;
             PendingPrefillWord = null;
         }
 
         public void ClearPendingPrefill()
         {
+            PendingPrefillColor = null;
             PendingPrefillWord = null;
         }
 
@@ -123,6 +128,22 @@ namespace GroundingGame.Teaching
             if (keyboard == null)
             {
                 return;
+            }
+
+            if (companion != null && companion.IsBusy && companion.CurrentShift >= 4 &&
+                !IsInterpreting && companion.Care?.IsThinking != true)
+            {
+                int slot = InputGate.CustomerNumberPressed(keyboard);
+                if (slot != 0)
+                {
+                    Customer customer = Stall.PresentInSlot(slot);
+                    if (!companion.RedirectDelivery(customer))
+                        RaiseNotice("Customer " + slot + " isn't waiting. The original delivery is unchanged.");
+                    else
+                        RaiseNotice("Delivering to Customer " + slot + " · " + customer.Order.RequestLabel +
+                            ". Press T to change the item.");
+                    return;
+                }
             }
 
             if (keyboard.tKey.wasPressedThisFrame)
@@ -299,6 +320,14 @@ namespace GroundingGame.Teaching
                 return;
             }
 
+            int shift = Stall?.CurrentShift?.shiftNumber ?? 1;
+            if (shift >= 3 && !string.IsNullOrEmpty(proposal.color) &&
+                (knowledge == null || !knowledge.KnowsColor(proposal.color)))
+            {
+                Reject("Teach the color first. Point at an example and press E.");
+                return;
+            }
+
             Customer recipient = null;
             if (Stall != null)
             {
@@ -325,13 +354,22 @@ namespace GroundingGame.Teaching
 
                     if (presentCount > 1)
                     {
-                        proposal.recipientAssumption = "You didn't say who. I'll serve the customer closest to leaving.";
+                        Reject("More than one customer is waiting. Press T, then the customer number (1–3).");
+                        return;
                     }
                 }
 
                 if (recipient == null)
                 {
                     Reject("Nobody is waiting for a delivery yet.");
+                    return;
+                }
+
+                if (recipient.Order != null && recipient.Order.HasColor &&
+                    (proposal.anyTarget || string.IsNullOrEmpty(proposal.targetWord) ||
+                     string.IsNullOrEmpty(proposal.color) || !knowledge.Knows(proposal.targetWord)))
+                {
+                    Reject("Choose a learned object and color. Press E at the shelf to teach both together.");
                     return;
                 }
             }

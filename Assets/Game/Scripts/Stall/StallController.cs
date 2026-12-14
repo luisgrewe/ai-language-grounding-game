@@ -179,6 +179,7 @@ namespace GroundingGame.Stall
                 return;
             }
 
+            if (profile != null) profile.shiftNumber = currentShift.shiftNumber;
             shiftActive = true;
             spawnedCount = 0;
             resolvedCount = 0;
@@ -226,56 +227,7 @@ namespace GroundingGame.Stall
                 }
             }
 
-            if (shiftNumber == 5 && FeatureFlags.BeCareful)
-            {
-                return BuildFragileFriday(shifts.Count > 0 ? shifts[shifts.Count - 1] : null);
-            }
-
             return shifts.Count > 0 ? shifts[shifts.Count - 1] : null;
-        }
-
-        /// <summary>Shift 5 held-out hazard orders for the be-careful evaluation.</summary>
-        private static ShiftDefinition BuildFragileFriday(ShiftDefinition basis)
-        {
-            var shift = ScriptableObject.CreateInstance<ShiftDefinition>();
-            shift.shiftNumber = 5;
-            shift.title = "Fragile Friday";
-            shift.briefing = "Hazard stock only. Teach careful handling, then prove it on new situations.";
-            shift.customerCount = 6;
-            shift.maxSimultaneousCustomers = basis != null ? Mathf.Max(1, basis.maxSimultaneousCustomers) : 2;
-            shift.firstSpawnDelay = 3f;
-            shift.spawnInterval = 12f;
-            shift.patienceMultiplier = 0.9f;
-            shift.orderPool = new List<OrderDefinition>();
-
-            if (basis != null && basis.orderPool != null)
-            {
-                for (int i = 0; i < basis.orderPool.Count; i++)
-                {
-                    OrderDefinition order = basis.orderPool[i];
-                    if (order == null || order.acceptableObjectIds == null)
-                    {
-                        continue;
-                    }
-
-                    for (int j = 0; j < order.acceptableObjectIds.Length; j++)
-                    {
-                        InteractableObject stock = WorldRegistry.Find(order.acceptableObjectIds[j]);
-                        if (stock != null && (stock.IsFragile || stock.IsHazard || stock.IsAlive))
-                        {
-                            shift.orderPool.Add(order);
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (shift.orderPool.Count == 0 && basis != null && basis.orderPool != null)
-            {
-                shift.orderPool.AddRange(basis.orderPool);
-            }
-
-            return shift;
         }
 
         private void Update()
@@ -349,7 +301,7 @@ namespace GroundingGame.Stall
                 return null;
             }
 
-            if (shuffleBag.Count > 1 && shuffleBag[0] != null && shuffleBag[0].requestedWord == lastRequestedWord)
+            if (currentShift.shiftNumber != 4 && shuffleBag.Count > 1 && shuffleBag[0] != null && shuffleBag[0].requestedWord == lastRequestedWord)
             {
                 OrderDefinition first = shuffleBag[0];
                 shuffleBag[0] = shuffleBag[shuffleBag.Count - 1];
@@ -451,7 +403,6 @@ namespace GroundingGame.Stall
             {
                 GeneralizationAxis.Shape,
                 GeneralizationAxis.Color,
-                GeneralizationAxis.Size,
                 GeneralizationAxis.Category
             };
 
@@ -581,6 +532,9 @@ namespace GroundingGame.Stall
                     shuffleBag.Add(currentShift.orderPool[i]);
                 }
             }
+
+            // Keep the paired requests together in the authored rush sequence.
+            if (currentShift.shiftNumber == 4) return;
 
             for (int i = shuffleBag.Count - 1; i > 0; i--)
             {
@@ -855,7 +809,10 @@ namespace GroundingGame.Stall
             }
             else
             {
-                bool wrongOrder = activeCustomers.Exists(other => other != customer && IsPresentForOrder(other) &&
+                // A wrong modifier is not evidence against the learned noun.
+                bool wrongColor = customer.Order != null && customer.Order.HasColor &&
+                    customer.Order.MatchesNoun(attempt.item);
+                bool wrongOrder = wrongColor || activeCustomers.Exists(other => other != customer && IsPresentForOrder(other) &&
                     other.Order != null && other.Order.IsSatisfiedBy(attempt.item)) ||
                     (attempt.guess?.kind == GuessKind.ExactMapping && !string.IsNullOrEmpty(attempt.word) &&
                     customer.Order != null && !string.Equals(attempt.word, customer.Order.requestedWord, StringComparison.OrdinalIgnoreCase));
@@ -864,7 +821,9 @@ namespace GroundingGame.Stall
                 {
                     companion.ReturnCarriedHome();
                     companion.Sulk();
-                    RaiseNotice("Not what this customer ordered. Check the word and customer number; Zib's vocabulary hasn't changed.");
+                    RaiseNotice(wrongColor
+                        ? "Right object, wrong color. Choose " + customer.Order.RequestLabel + " and check the customer number."
+                        : "Check the word and customer number. Zib's vocabulary hasn't changed.");
                 }
                 else
                 {
@@ -1132,7 +1091,7 @@ namespace GroundingGame.Stall
             if (profile != null)
             {
                 profile.shiftsCompleted++;
-                profile.shiftNumber = currentShift.shiftNumber + 1;
+                profile.shiftNumber = Mathf.Min(5, currentShift.shiftNumber + 1);
                 profile.bestShiftCredits = Mathf.Max(profile.bestShiftCredits, record.creditsEarned);
                 profile.shiftHistory.Add(record);
 

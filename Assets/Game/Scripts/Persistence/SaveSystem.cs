@@ -97,6 +97,7 @@ namespace GroundingGame.Persistence
             if (SessionOptions.FreshMemory || profile.freshMemoryNextSession)
             {
                 profile.ForgetVocabulary();
+                profile.freshMemoryNextSession = false;
             }
 
             if (profile.knowledgeSeed == 0)
@@ -159,15 +160,12 @@ namespace GroundingGame.Persistence
 
         public void SaveNow()
         {
-            if (profile == null)
+            if (profile == null || knowledge == null)
             {
                 return;
             }
 
-            if (knowledge != null)
-            {
-                profile.vocabulary = knowledge.Export();
-            }
+            profile.vocabulary = knowledge.Export();
 
             profile.lastPlayedUtcTicks = DateTime.UtcNow.Ticks;
             profile.totalPlaytimeSeconds += Time.unscaledTime - sessionStartTime;

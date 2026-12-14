@@ -17,11 +17,13 @@ namespace GroundingGame.World
         [SerializeField] private float followSpeed = 14f;
 
         private Rigidbody body;
+        private RigidbodyInterpolation dropInterpolation;
         private Collider[] colliders;
         private Transform holdAnchor;
 
         private Vector3 homePosition;
         private Quaternion homeRotation;
+        private bool homeAligned;
         private float returnProgress = -1f;
         private Vector3 returnFrom;
         private Quaternion returnFromRotation;
@@ -36,6 +38,7 @@ namespace GroundingGame.World
         private void Awake()
         {
             body = GetComponent<Rigidbody>();
+            dropInterpolation = body.interpolation;
             colliders = GetComponentsInChildren<Collider>();
 
             homePosition = transform.position;
@@ -83,21 +86,51 @@ namespace GroundingGame.World
             StockRemoved = null;
         }
 
+        // ShelfReadability can resize the model after Awake. Align the visible base once,
+        // before any pickup, instead of relying on gravity to settle an oversized collider.
+        private void AlignHomeToStand()
+        {
+            if (homeAligned) return;
+            homeAligned = true;
+            var item = GetComponent<InteractableObject>();
+            if (item == null || transform.parent == null) return;
+            var stand = transform.parent.Find("Plinth_" + item.ObjectId);
+            var visual = transform.Find("Visual");
+            if (stand == null || visual == null || !stand.TryGetComponent<Collider>(out var support)) return;
+
+            float bottom = float.PositiveInfinity;
+            foreach (var mesh in visual.GetComponentsInChildren<MeshRenderer>())
+                bottom = Mathf.Min(bottom, mesh.bounds.min.y);
+            if (!float.IsInfinity(bottom))
+                homePosition.y += support.bounds.max.y - bottom;
+        }
+
+        private void BeginManualMotion()
+        {
+            // Held and returning items move in LateUpdate. Physics interpolation would
+            // otherwise overwrite those transforms between fixed steps.
+            body.interpolation = RigidbodyInterpolation.None;
+            body.isKinematic = true;
+        }
+
+        private void PlaceOnStand()
+        {
+            holdAnchor = null;
+            returnProgress = -1f;
+            // Teleport the physics pose as well as the interpolated visual pose. A sold
+            // item may still have its last physics pose at the handover counter.
+            BeginManualMotion();
+            body.position = homePosition;
+            body.rotation = homeRotation;
+            transform.SetPositionAndRotation(homePosition, homeRotation);
+            SetCollidersEnabled(true);
+        }
+
         private void Restock()
         {
             gameObject.SetActive(true);
-            holdAnchor = null;
-            returnProgress = -1f;
-            transform.position = homePosition;
-            transform.rotation = homeRotation;
-            SetCollidersEnabled(true);
-
-            if (body != null)
-            {
-                body.isKinematic = false;
-                body.linearVelocity = Vector3.zero;
-                body.angularVelocity = Vector3.zero;
-            }
+            AlignHomeToStand();
+            PlaceOnStand();
         }
 
         public void PickUp(Transform anchor)
@@ -110,17 +143,7 @@ namespace GroundingGame.World
             holdAnchor = anchor;
             returnProgress = -1f;
 
-            if (body != null && !body.isKinematic)
-            {
-                body.linearVelocity = Vector3.zero;
-                body.angularVelocity = Vector3.zero;
-                body.isKinematic = true;
-            }
-            else if (body != null)
-            {
-                body.isKinematic = true;
-            }
-
+            BeginManualMotion();
             SetCollidersEnabled(false);
         }
 
@@ -132,7 +155,10 @@ namespace GroundingGame.World
 
             if (body != null)
             {
+                body.position = transform.position;
+                body.rotation = transform.rotation;
                 body.isKinematic = false;
+                body.interpolation = dropInterpolation;
                 body.AddForce(impulse, ForceMode.Impulse);
             }
         }
@@ -145,18 +171,8 @@ namespace GroundingGame.World
         public void ReturnHome()
         {
             holdAnchor = null;
-            SetCollidersEnabled(true);
-
-            if (body != null)
-            {
-                if (!body.isKinematic)
-                {
-                    body.linearVelocity = Vector3.zero;
-                    body.angularVelocity = Vector3.zero;
-                }
-
-                body.isKinematic = true;
-            }
+            SetCollidersEnabled(false);
+            BeginManualMotion();
 
             returnFrom = transform.position;
             returnFromRotation = transform.rotation;
@@ -209,12 +225,7 @@ namespace GroundingGame.World
 
             if (returnProgress >= 1f)
             {
-                returnProgress = -1f;
-
-                if (body != null)
-                {
-                    body.isKinematic = false;
-                }
+                PlaceOnStand();
             }
         }
     }

@@ -23,7 +23,6 @@ namespace GroundingGame.Language
             new[] { "pass customer 3 the yellow wib", "{\"is_delivery\":true,\"target\":\"wib\",\"any_target\":false,\"color\":\"yellow\",\"slot\":3}" },
             new[] { "mug", "{\"is_delivery\":true,\"target\":\"mug\",\"any_target\":false,\"color\":\"\",\"slot\":0}" },
             new[] { "give the second customer any item that is red", "{\"is_delivery\":true,\"target\":\"\",\"any_target\":true,\"color\":\"red\",\"slot\":2}" },
-            new[] { "bring customer two a small blue one", "{\"is_delivery\":true,\"target\":\"small\",\"any_target\":false,\"color\":\"blue\",\"slot\":2}" },
             new[] { "why is the sky dark?", "{\"is_delivery\":false,\"target\":\"\",\"any_target\":false,\"color\":\"\",\"slot\":0}" }
         };
 
@@ -205,8 +204,7 @@ namespace GroundingGame.Language
                    "you never decide what a word refers to.\n" +
                    "- is_delivery: true only if the player asks for an item to be fetched, brought, given or delivered.\n" +
                    "- target: the item word or phrase the player used, lowercase, without articles, without the color and " +
-                   "without the customer. Copy unknown or invented words exactly. For a size-only request such as " +
-                   "\"something small\", copy small or large as the target and set any_target false. Otherwise use \"\" when the item is left open.\n" +
+                   "without the customer. Copy unknown or invented words exactly. Use an empty target when the item is left open.\n" +
                    "- any_target: true only if the player leaves the item open (anything, whatever, something, any item).\n" +
                    "- color: an allowed color only if the player names it, otherwise \"\". Allowed: " +
                    string.Join(", ", ColorNames()) + ".\n" +

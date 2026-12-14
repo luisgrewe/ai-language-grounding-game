@@ -701,21 +701,30 @@ namespace GroundingGame.EditorTools
                 "Order_Blue", "blue", new[] { "crate_blue" }, 24, 90f,
                 new[] { "I need the blue one.", "Got anything blue?", "Bring me a blue object." });
 
-            OrderDefinition small = Order(
-                "Order_Small", "small", new[] { "shard_small" }, 26, 90f,
-                new[] { "I need a small one.", "Do you have anything small?", "A small object, please." });
+            OrderDefinition yellow = Order(
+                "Order_Yellow", "yellow", new[] { "berry_yellow", "power_cell" }, 24, 90f,
+                new[] { "I need the yellow one.", "Got anything yellow?", "Bring me a yellow object." });
 
-            OrderDefinition large = Order(
-                "Order_Large", "large", new[] { "shard_large" }, 26, 90f,
-                new[] { "I need a large one.", "Do you have anything big?", "A large object, please." });
+            OrderDefinition green = Order(
+                "Order_Green", "green", new[] { "plant", "berry_green" }, 24, 90f,
+                new[] { "I need the green one.", "Got anything green?", "Bring me a green object." });
+
+            OrderDefinition purple = Order(
+                "Order_Purple", "purple", new[] { "shard_large", "shard_small", "critter", "wrench" }, 24, 90f,
+                new[] { "I need the purple one.", "Got anything purple?", "Bring me a purple object." });
 
             OrderDefinition critter = Order(
                 "Order_Critter", "critter", new[] { "critter" }, 18, 80f,
                 new[] { "A critter, carefully.", "Got a critter?", "One critter, please." });
 
-            var easy = new List<OrderDefinition> { lamp, plant, wrench };
-            var twins = new List<OrderDefinition> { red, blue, small, large };
-            var careful = new List<OrderDefinition> { crate, berry, shard, lamp, plant, wrench, flask, cell, critter };
+            var easy = new List<OrderDefinition> { lamp, plant, wrench, crate, berry, shard };
+            var colors = new List<OrderDefinition> { red, blue, yellow, green, purple };
+            var redCrate = ColorOrder("Order_RedCrate", "red", crate);
+            var blueCrate = ColorOrder("Order_BlueCrate", "blue", crate);
+            var greenBerry = ColorOrder("Order_GreenBerry", "green", berry);
+            var yellowBerry = ColorOrder("Order_YellowBerry", "yellow", berry);
+            var purpleWrench = ColorOrder("Order_PurpleWrench", "purple", wrench);
+            var greenPlant = ColorOrder("Order_GreenPlant", "green", plant);
 
             var shiftOne = Shift(
                 "Shift_01", 1, "First Words",
@@ -724,24 +733,39 @@ namespace GroundingGame.EditorTools
                 4, 1, 4f, 16f, 2.1f);
 
             var shiftTwo = Shift(
-                "Shift_02", 2, "Lookalikes",
-                "Same kind of object, two colors or sizes. A word that covers too much will grab the wrong one.",
-                twins,
+                "Shift_02", 2, "Five Colors",
+                "Five customers, five colors. Point at a matching item and press E to teach its color. Press T to send Zib. Any item of that color counts.",
+                colors,
                 5, 1, 5f, 14f, 1.25f);
 
             var shiftThree = Shift(
-                "Shift_03", 3, "Careful Hands",
-                "Two customers at a time. The flask breaks, the critter runs, and the cell sparks.",
-                careful,
-                5, 2, 4f, 12f, 1f);
+                "Shift_03", 3, "Color and Object",
+                "Point at an item and press E. Teach a phrase like red crate. Press T to combine words Zib remembers.",
+                new List<OrderDefinition> { redCrate, blueCrate, greenBerry, yellowBerry, purpleWrench },
+                5, 1, 4f, 10f, 1.25f);
 
             var shiftFour = Shift(
-                "Shift_04", 4, "Rush",
-                "Three customers. The words you already taught are how you keep up.",
-                careful,
-                6, 3, 3f, 10f, 0.85f);
+                "Shift_04", 4, "Which Customer?",
+                "Similar orders arrive together. Match the object, color and customer number before sending Zib.",
+                new List<OrderDefinition> { redCrate, blueCrate, greenBerry, yellowBerry, purpleWrench, greenPlant },
+                6, 3, 3f, 6f, 1f);
 
-            return new List<ShiftDefinition> { shiftOne, shiftTwo, shiftThree, shiftFour };
+            var shiftFive = Shift(
+                "Shift_05", 5, "Fragile Friday",
+                "Teach Zib how to carry a flask, a power cell and a critter. Check what Zib remembers on the last two orders.",
+                new List<OrderDefinition> { flask, cell, critter },
+                5, 2, 4f, 12f, 1.1f);
+
+            return new List<ShiftDefinition> { shiftOne, shiftTwo, shiftThree, shiftFour, shiftFive };
+        }
+
+        private static OrderDefinition ColorOrder(string name, string color, OrderDefinition noun)
+        {
+            string phrase = color + " " + noun.requestedWord;
+            var order = Order(name, noun.requestedWord, noun.acceptableObjectIds, 28, 90f,
+                new[] { "A " + phrase + ", please.", "Can I get a " + phrase + "?" });
+            order.requiredColor = color;
+            return order;
         }
 
         private static OrderDefinition Order(string assetName, string word, string[] objectIds, int reward, float patience, string[] phrasings)

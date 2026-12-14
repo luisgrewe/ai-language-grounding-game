@@ -58,6 +58,8 @@ namespace GroundingGame.Stall
             }
         }
 
+        public Vector3 QueuePosition => targetPosition;
+
         public void Assign(OrderDefinition order, Vector3 queuePosition, Vector3 exit, float patienceMultiplier)
         {
             Order = order;

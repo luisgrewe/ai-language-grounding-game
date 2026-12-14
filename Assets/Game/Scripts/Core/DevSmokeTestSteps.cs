@@ -295,8 +295,7 @@ namespace GroundingGame.Core
 
             var fragile = new Careful.CareSituation
             {
-                hazards = HazardTags.Fragile,
-                size = SizeTag.Small
+                hazards = HazardTags.Fragile
             };
             ctx.Care.Memory.Clear();
             ctx.Care.Remember(fragile, Careful.HandlingAction.Cradle, true);

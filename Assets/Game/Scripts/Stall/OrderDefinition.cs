@@ -16,6 +16,30 @@ namespace GroundingGame.Stall
         [Tooltip("The word the customer uses. The alien only understands it if the player taught it.")]
         public string requestedWord = "cube";
 
+        public string requiredColor;
+        public bool HasColor => !string.IsNullOrEmpty(requiredColor);
+        public string RequestLabel => HasColor ? requiredColor + " " + requestedWord : requestedWord;
+
+        public bool CanDescribe(Knowledge.KnowledgeBase knowledge)
+        {
+            var noun = knowledge?.Find(requestedWord)?.hypothesis;
+            if (noun == null) return false;
+            if (!HasColor) return true;
+            if (!knowledge.KnowsColor(requiredColor)) return false;
+            foreach (var item in WorldRegistry.All)
+            {
+                if (IsSatisfiedBy(item) && Knowledge.ConceptMatcher.Matches(noun, item.ObjectId, item.Descriptor))
+                    return true;
+            }
+            return false;
+        }
+
+        public bool MatchesNoun(InteractableObject item)
+        {
+            return item != null && acceptableObjectIds != null &&
+                System.Array.IndexOf(acceptableObjectIds, item.ObjectId) >= 0;
+        }
+
         [Tooltip("Object ids that genuinely satisfy this order.")]
         public string[] acceptableObjectIds = new string[0];
 
@@ -46,7 +70,7 @@ namespace GroundingGame.Stall
 
             return ShiftFeatures.IsFeatureWord(requestedWord)
                 ? ShiftFeatures.Matches(requestedWord, item.Descriptor)
-                : acceptableObjectIds != null && System.Array.IndexOf(acceptableObjectIds, item.ObjectId) >= 0;
+                : MatchesNoun(item) && (!HasColor || ShiftFeatures.Matches(requiredColor, item.Descriptor));
         }
     }
 }

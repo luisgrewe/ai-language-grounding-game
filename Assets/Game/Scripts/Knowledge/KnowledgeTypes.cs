@@ -14,7 +14,8 @@ namespace GroundingGame.Knowledge
         Shape = 1,
         Color = 2,
         Size = 3,
-        Category = 4
+        Category = 4,
+        ObjectKind = 5
     }
 
     /// <summary>
@@ -64,9 +65,6 @@ namespace GroundingGame.Knowledge
                 case GeneralizationAxis.Shape:
                     body = string.Format("\"{0}\" = anything {1}-shaped", word, value);
                     break;
-                case GeneralizationAxis.Size:
-                    body = string.Format("\"{0}\" = anything {1}", word, value);
-                    break;
                 default:
                     body = string.Format("\"{0}\" = anything that is {1}", word, value);
                     break;
@@ -109,6 +107,13 @@ namespace GroundingGame.Knowledge
     /// <summary>Decides whether a candidate object falls under a hypothesis.</summary>
     public static class ConceptMatcher
     {
+        // A named kind can have several colors. A lamp and a berry share only shape.
+        public static bool SameKind(ObjectDescriptor a, ObjectDescriptor b)
+        {
+            return a != null && b != null && a.category != CategoryTag.None && a.category == b.category &&
+                a.shape != ShapeTag.None && a.shape == b.shape;
+        }
+
         public static bool Matches(ConceptHypothesis hypothesis, string candidateId, ObjectDescriptor candidate)
         {
             if (hypothesis == null || candidate == null || string.IsNullOrEmpty(candidateId))
@@ -140,8 +145,8 @@ namespace GroundingGame.Knowledge
                     return anchor.shape != ShapeTag.None && candidate.shape == anchor.shape;
                 case GeneralizationAxis.Color:
                     return anchor.color != ColorTag.None && candidate.color == anchor.color;
-                case GeneralizationAxis.Size:
-                    return candidate.size == anchor.size;
+                case GeneralizationAxis.ObjectKind:
+                    return SameKind(anchor, candidate);
                 case GeneralizationAxis.Category:
                     return anchor.category != CategoryTag.None && candidate.category == anchor.category;
                 default:
@@ -166,11 +171,6 @@ namespace GroundingGame.Knowledge
             if (a.color != ColorTag.None && a.color == b.color)
             {
                 shared.Add(GeneralizationAxis.Color);
-            }
-
-            if (a.size == b.size)
-            {
-                shared.Add(GeneralizationAxis.Size);
             }
 
             if (a.category != CategoryTag.None && a.category == b.category)

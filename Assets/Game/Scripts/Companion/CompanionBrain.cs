@@ -117,7 +117,7 @@ namespace GroundingGame.Companion
 
         public bool IsBusy
         {
-            get { return Fsm.IsIn<FetchingState>() || Fsm.IsIn<DeliveringState>(); }
+            get { return Fsm != null && (Fsm.IsIn<FetchingState>() || Fsm.IsIn<DeliveringState>()); }
         }
 
         /// <summary>Raised whenever the alien says something, consumed by the speech bubble.</summary>
@@ -246,6 +246,28 @@ namespace GroundingGame.Companion
         public int CurrentShift { get { return ShiftNumber != null ? ShiftNumber() : 1; } }
 
         private Customer fetchRecipient;
+        public Customer FetchRecipient => fetchRecipient;
+
+        // Both travel states read the same customer reference. A reused slot cannot
+        // silently take over a delivery when the original customer departs.
+        public bool RedirectDelivery(Customer customer)
+        {
+            if (!IsBusy || !StallController.IsPresentForOrder(customer)) return false;
+            fetchRecipient = customer;
+            return true;
+        }
+
+        public Vector3 HandoffPosition
+        {
+            get
+            {
+                Vector3 point = DeliveryPoint.position;
+                if (fetchRecipient == null) return point;
+                // Stay on the staff side, directly across from this customer's queue slot.
+                Vector3 along = DeliveryPoint.right;
+                return point + along * Vector3.Dot(fetchRecipient.QueuePosition - point, along);
+            }
+        }
 
         public void Say(string line, SpeechTone tone = SpeechTone.Neutral)
         {
@@ -600,7 +622,7 @@ namespace GroundingGame.Companion
 
             ClearTarget();
             DropCarried();
-            Fsm.Change(new FetchingState(guess, word, recipient));
+            Fsm.Change(new FetchingState(guess, word));
             return guess;
         }
 
@@ -904,7 +926,7 @@ namespace GroundingGame.Companion
             GeneralizationAxis featureAxis = GeneralizationAxis.Exact;
             if (CurrentShift == 2 && ShiftFeatures.TryGetAxis(word, out featureAxis))
             {
-                string dimension = featureAxis == GeneralizationAxis.Color ? "color" : "size";
+                string dimension = "color";
                 if (outcome == TeachOutcome.AlreadyKnown)
                 {
                     return "Right: \"" + word + "\" describes this object's " + dimension + ". I knew that, obviously.";
@@ -946,7 +968,7 @@ namespace GroundingGame.Companion
                 if (featureWord)
                 {
                     builder.Append("- This is a feature word, not the object's name; it describes the object's ")
-                        .Append(featureAxis == GeneralizationAxis.Color ? "color" : "size").Append(".\n");
+                        .Append("color").Append(".\n");
                 }
 
                 builder.Append("- You now think \"").Append(word).Append("\" means ");

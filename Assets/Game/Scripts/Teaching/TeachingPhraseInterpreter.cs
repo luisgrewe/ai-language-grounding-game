@@ -16,14 +16,14 @@ namespace GroundingGame.Teaching
             public string feature_word;
         }
 
-        private const string Schema =
-            "{\"type\":\"object\",\"properties\":{\"feature_word\":{\"type\":\"string\",\"enum\":[\"\",\"red\",\"blue\",\"small\",\"large\"]}},\"required\":[\"feature_word\"]}";
+        private static readonly string Schema =
+            "{\"type\":\"object\",\"properties\":{\"feature_word\":{\"type\":\"string\",\"enum\":[\"\",\"" + string.Join("\",\"", ShiftFeatures.Words) + "\"]}},\"required\":[\"feature_word\"]}";
 
-        private const string SystemPrompt =
+        private static readonly string SystemPrompt =
             "Interpret one short teaching phrase from a game. The player has pointed at one item and typed a phrase. " +
-            "Return the single supported color or size word they intend to teach, in lowercase: red, blue, small, or large. " +
+            "Return the single supported color word they intend to teach, in lowercase: " + string.Join(", ", ShiftFeatures.Words) + ". " +
             "Only choose a word that appears in the phrase and matches the pointed item's visible description. " +
-            "If the phrase is ambiguous, names multiple colors or sizes, or does not clearly teach one of those properties, return an empty string. " +
+            "If the phrase is ambiguous, names multiple colors, or does not clearly teach one of those properties, return an empty string. " +
             "Do not return the noun object, crate, or any explanation.";
 
         public static string BuildRequestBody(OllamaService service, string phrase, ObjectDescriptor descriptor)
@@ -37,7 +37,7 @@ namespace GroundingGame.Teaching
             {
                 new[] { "user", "Player phrase: This is a nice blue crate.\nPointed item: " + GuessEvidence.Phrase(new ObjectDescriptor(ColorTag.Blue, ShapeTag.Cube, SizeTag.Medium, CategoryTag.None, 0f)) },
                 new[] { "assistant", "{\"feature_word\":\"blue\"}" },
-                new[] { "user", "Player phrase: This is red and small.\nPointed item: small red cube" },
+                new[] { "user", "Player phrase: This is red and blue.\nPointed item: red cube" },
                 new[] { "assistant", "{\"feature_word\":\"\"}" },
                 new[] { "user", "Player phrase: " + ConceptMatcher.Normalize(phrase) + "\nPointed item: " + GuessEvidence.Phrase(descriptor) }
             };
@@ -76,7 +76,7 @@ namespace GroundingGame.Teaching
 
             if (reply == null)
             {
-                reason = "I couldn't interpret that phrase. Try a short sentence that describes one color or size.";
+                reason = "I couldn't interpret that phrase. Try a short sentence that describes one color.";
                 return false;
             }
 
@@ -88,26 +88,26 @@ namespace GroundingGame.Teaching
             }
             if (mentioned.Count == 0)
             {
-                reason = "I couldn't find a supported color or size word. Try one at a time.";
+                reason = "I couldn't find a supported color word. Try one at a time.";
                 return false;
             }
 
             if (mentioned.Count > 1)
             {
-                reason = "Please teach one color or one size at a time.";
+                reason = "Please teach one color at a time.";
                 return false;
             }
 
             featureWord = ConceptMatcher.Normalize(reply.feature_word);
             if (!ShiftFeatures.TryGetAxis(featureWord, out axis) || !ContainsWord(phrase, featureWord))
             {
-                reason = "I couldn't identify one supported color or size word in that phrase. Try one at a time.";
+                reason = "I couldn't identify one supported color word in that phrase. Try one at a time.";
                 return false;
             }
 
             if (!mentioned.Contains(featureWord))
             {
-                reason = "The interpretation didn't match the word in your phrase. Try one clear color or size.";
+                reason = "The interpretation didn't match the word in your phrase. Try one clear color.";
                 return false;
             }
 

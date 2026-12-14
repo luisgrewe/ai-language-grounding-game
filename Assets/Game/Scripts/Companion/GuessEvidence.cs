@@ -9,7 +9,7 @@ namespace GroundingGame.Companion
     /// <summary>
     /// The facts behind one guess, in the alien's own perceptual terms: what was asked, which rule it
     /// applied, the example it learned the word from, and the counterexamples it was given. Items are
-    /// described by their features ("small purple capsule"), never by their shop names, because
+    /// described by their features ("purple capsule"), never by their shop names, because
     /// features are all the alien can see. Both the canned explanation and the model's are built
     /// only from these facts.
     /// </summary>
@@ -30,7 +30,7 @@ namespace GroundingGame.Companion
         public int matching;
         public float confidence;
 
-        /// <summary>Colour and size words the facts mention; an explanation may use no others.</summary>
+        /// <summary>Colour words the facts mention; an explanation may use no others.</summary>
         public readonly HashSet<string> featureWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static GuessEvidence From(GuessResult guess, string asked, KnowledgeBase knowledge)
@@ -82,7 +82,7 @@ namespace GroundingGame.Companion
             return evidence;
         }
 
-        /// <summary>"small purple capsule": size (unless medium), colour, then shape or kind of thing.</summary>
+        /// <summary>"purple capsule": colour, then shape or kind of thing.</summary>
         public static string Phrase(ObjectDescriptor descriptor)
         {
             if (descriptor == null)
@@ -91,11 +91,6 @@ namespace GroundingGame.Companion
             }
 
             var builder = new StringBuilder();
-            if (descriptor.size != SizeTag.Medium)
-            {
-                builder.Append(descriptor.size.ToString().ToLowerInvariant()).Append(' ');
-            }
-
             if (descriptor.color != ColorTag.None)
             {
                 builder.Append(descriptor.color.ToString().ToLowerInvariant()).Append(' ');
@@ -141,12 +136,11 @@ namespace GroundingGame.Companion
                 featureWords.Add(descriptor.color.ToString());
             }
 
-            featureWords.Add(descriptor.size.ToString());
         }
 
         public string WordShown { get { return string.IsNullOrEmpty(askedWord) ? "anything" : askedWord; } }
 
-        /// <summary>What the rule says, e.g. "anything blue" or "only that exact large red cube".</summary>
+        /// <summary>What the rule says, e.g. "anything blue" or "only that exact red cube".</summary>
         public string RuleText
         {
             get
@@ -159,7 +153,6 @@ namespace GroundingGame.Companion
                 switch (axis)
                 {
                     case GeneralizationAxis.Color: return "anything " + axisValue;
-                    case GeneralizationAxis.Size: return "anything " + axisValue;
                     case GeneralizationAxis.Shape: return "anything " + axisValue + "-shaped";
                     default: return "any kind of " + axisValue;
                 }

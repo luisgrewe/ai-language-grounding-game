@@ -151,10 +151,9 @@ namespace GroundingGame.UI
         private int Collect()
         {
             int count = 0;
-            var customers = ctx.Stall.ActiveCustomers;
-            for (int i = 0; i < customers.Count && count < Capacity; i++)
+            for (int i = 1; i <= ctx.Stall.RecipientSlotCount && count < Capacity; i++)
             {
-                Customer customer = customers[i];
+                Customer customer = ctx.Stall.PresentInSlot(i);
                 if (customer == null || customer.Order == null)
                 {
                     continue;
@@ -190,7 +189,7 @@ namespace GroundingGame.UI
                 UiTween.PopIn(slot.plate, 0.22f, 0.8f);
             }
 
-            string word = customer.Order.requestedWord;
+            string word = customer.Order.RequestLabel;
             bool ready = customer.Phase == CustomerPhase.Waiting
                 && ctx.Carry != null
                 && ctx.Carry.Carried != null
@@ -201,7 +200,8 @@ namespace GroundingGame.UI
 
             int number = ctx.Stall.SlotNumberFor(customer);
             string customerLabel = number > 0 ? "Customer " + number : "Customer";
-            slot.heading.text = customerLabel + " wants";
+            bool selected = ctx.Companion != null && ctx.Companion.IsBusy && ctx.Companion.FetchRecipient == customer;
+            slot.heading.text = customerLabel + (selected ? " · Zib's delivery" : " wants");
             slot.word.text = word;
             slot.word.color = ready ? Color.Lerp(UiTheme.Green, Color.white, pulse) : UiTheme.Ink;
             slot.hint.text = ready ? "Left click to give" : customer.SpokenRequest;

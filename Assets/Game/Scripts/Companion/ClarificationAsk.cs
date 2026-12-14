@@ -65,11 +65,6 @@ namespace GroundingGame.Companion
                 return GeneralizationAxis.Shape;
             }
 
-            if (current != GeneralizationAxis.Size)
-            {
-                return GeneralizationAxis.Size;
-            }
-
             return GeneralizationAxis.Exact;
         }
 
@@ -79,7 +74,6 @@ namespace GroundingGame.Companion
             {
                 case GeneralizationAxis.Color: return "the colour (" + anchor.DescribeAxis(axis) + ")";
                 case GeneralizationAxis.Shape: return "the shape (" + anchor.DescribeAxis(axis) + ")";
-                case GeneralizationAxis.Size: return "the size (" + anchor.DescribeAxis(axis) + ")";
                 case GeneralizationAxis.Category: return "the kind of thing (" + anchor.DescribeAxis(axis) + ")";
                 default: return "only that exact item";
             }

@@ -1,0 +1,44 @@
+\subsection{Explainability and Performance Monitoring}
+\label{sec:explainability}
+
+When Zib retrieves an unexpected object, the player can investigate two possible sources of error. Did the game extract the intended word from the instruction? Did Zib associate that word with the intended object? The interface lets the player inspect both stages and compare the resulting action with the customer's request.
+
+\subsubsection{Vocabulary and confidence displays}
+
+The vocabulary panel (\texttt{Tab}) displays each learned word, Zib's current interpretation, and the objects used as teaching examples. For an evaluated word, the panel shows its mastery score and the number of correct applications out of the total recorded tests. A word with no recorded tests is marked ``not yet evaluated.''
+
+During gameplay, two indicators labelled ``it claims'' and ``it achieves'' compare Zib's claimed confidence with its delivery accuracy for the current shift. Figure~\ref{fig:brain-view} shows why this distinction matters. After learning the word ``wrench,'' Zib already displays a confidence of 62\%, although no delivery has been evaluated.
+
+\subsubsection{Inspecting model requests and object selections}
+
+Brain View (\texttt{F3}) displays the local model's status, excerpts from the latest request and response, and a history of recent requests. The panel also reports how Unity used the response. In Figure~\ref{fig:brain-view}, the latest request is still in progress, while an earlier response was rejected because it repeated a recent line.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth,trim=0 43 0 72,clip]{brainview-qwen-thought.png}
+    \caption{Brain View after teaching ``wrench.'' The left panel shows model requests and Unity's decisions. The upper-right panel shows claimed confidence before the first judged delivery.}
+    \label{fig:brain-view}
+\end{figure}
+
+Once a selection has been attempted, the panel can also show the requested word, selected object, matching method, number of matching candidates, and heuristic confidence assigned to the selection. The display reports information recorded by Unity and text exchanged with the model. It does not expose the model's internal reasoning.
+
+\subsubsection{End-of-shift performance summary}
+
+At the end of each shift, the game reports the number of orders filled, credits earned, words taught during the shift, and total vocabulary size. The order count includes deliveries made directly by the player. The figures labelled ``Instruction accuracy'' and ``Misinterpretation rate'' refer only to accepted and rejected handoffs by Zib, respectively, as percentages of all judged assistant handoffs. A rejected handoff can result from a recipient error even when the requested word was interpreted correctly.
+
+The summary also reports completed vocabulary corrections per issued instruction. An interrupted attempt can lead to a correction before a handoff occurs. This explains how the example in Figure~\ref{fig:shift-diary} can show both a nonzero correction rate and 100\% accuracy on judged deliveries.
+
+The game records two timing measures separately. ``Median time to mark item'' measures the approach from the start of fetching until Zib marks the selected object for review. It excludes the subsequent five-second review period. For typed requests, ``Typed order to review'' reports the median time from submission until an interpretation is prepared, including any rule-based fallback.
+
+\subsubsection{Zib's shift diary}
+
+When contextual dialogue is enabled, the shift summary can include a short diary written from Zib's perspective. The game first prepares a template using recorded events. If a generated review passes the game's checks in time, it replaces the draft. A label identifies the source of the displayed text, and the player can continue without waiting for generation.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.94\linewidth,trim=280 180 280 202,clip]{qwen-shift-diary.png}
+    \caption{Shift 1 summary and model-generated diary. The recorded outcomes on the left provide a reference for interpreting Zib's account on the right.}
+    \label{fig:shift-diary}
+\end{figure}
+
+Figure~\ref{fig:shift-diary} pairs the recorded results with Zib's claim that it taught the words ``wrench'' and ``lamp.'' In the game, the player supplied the teaching examples. This reversal illustrates why the diary should be read as a character's account of the shift. The performance measures are calculated from gameplay events independently of the generated text.

@@ -205,6 +205,15 @@ namespace GroundingGame.UI
                 return;
             }
 
+            if (ctx.Companion != null && ctx.Companion.IsBusy && ctx.Companion.CurrentShift >= 4)
+            {
+                int slot = ctx.Stall.SlotNumberFor(ctx.Companion.FetchRecipient);
+                key = "1–3";
+                action = "Customer " + slot + " · Change recipient";
+                detail = "Press the customer's number to redirect this item, or T to change the order.";
+                return;
+            }
+
             if (ctx.Companion?.Fsm.Current is GroundingGame.Companion.FetchingState fetch &&
                 fetch.ReviewFraction > 0f)
             {
@@ -246,6 +255,16 @@ namespace GroundingGame.UI
                 return;
             }
 
+            if (present.Order.HasColor)
+            {
+                bool ready = present.Order.CanDescribe(ctx.Knowledge);
+                key = ready ? "T" : "E";
+                action = (ready ? "Send " : "Teach ") + present.Order.RequestLabel;
+                detail = ready ? "Choose the object, color and customer number."
+                    : "Point at the matching item and type both words together.";
+                return;
+            }
+
             bool known = ctx.Knowledge != null && ctx.Knowledge.Knows(word);
             if (!known)
             {
@@ -263,7 +282,7 @@ namespace GroundingGame.UI
             detail = awaitingRetry
                 ? "Press T and retry with the corrected meaning."
                 : FeatureLesson(word)
-                    ? "Press T to choose a size, color, and customer."
+                    ? "Press T to choose a color and customer."
                     : "Press T to choose an object, a colour, and a customer.";
         }
 
@@ -286,14 +305,14 @@ namespace GroundingGame.UI
                 return "Fix the word  ·  E";
             }
 
-            if (ctx.Companion != null && ctx.Companion.IsBusy && ctx.Companion.LastFetchWord == word)
+            if (ctx.Companion != null && ctx.Companion.IsBusy && ctx.Companion.FetchRecipient == customer)
             {
                 return "Watch it";
             }
 
-            if (ctx.Knowledge == null || !ctx.Knowledge.Knows(word))
+            if (!customer.Order.CanDescribe(ctx.Knowledge))
             {
-                return "Teach \"" + word + "\"  ·  E";
+                return "Teach \"" + customer.Order.RequestLabel + "\"  ·  E";
             }
 
             if (ctx.Carry != null && customer.Order.IsSatisfiedBy(ctx.Carry.Carried))

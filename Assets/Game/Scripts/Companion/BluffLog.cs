@@ -110,11 +110,6 @@ namespace GroundingGame.Companion
                 return descriptor.color.ToString().ToLowerInvariant();
             }
 
-            if (descriptor.size != SizeTag.Medium)
-            {
-                return descriptor.size.ToString().ToLowerInvariant();
-            }
-
             if (descriptor.shape != ShapeTag.None)
             {
                 return descriptor.shape.ToString().ToLowerInvariant() + "-shaped";

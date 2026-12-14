@@ -33,6 +33,8 @@ namespace GroundingGame.UI
         private RectTransform choices;
         private readonly List<Action> cycleChoice = new List<Action>();
         private Action onStructuredConfirm;
+        private Action<int> selectCustomer;
+        private Func<string> validateChoices;
 
         public string SelectedTarget { get; private set; }
 
@@ -209,15 +211,20 @@ namespace GroundingGame.UI
         }
 
         public void OpenChoices(string subtitle, string[][] options, int[] indices, Action<int[]> confirm, Action cancel,
-            Action switchToText = null, string[] columnLabels = null)
+            Action switchToText = null, string[] columnLabels = null, Action<int, int[]> choiceChanged = null, int[] customerSlots = null,
+            Func<int[], string> validate = null)
         {
             Open("give an order", "Build an instruction", subtitle, "", UiTheme.Amber, null, cancel);
             onSwitchMode = switchToText;
             field.DeactivateInputField();
             field.gameObject.SetActive(false);
+            string keys = "1–" + options.Length;
             hintLabel.text = switchToText == null
-                ? "1–3  change choices        ENTER  send        ESC  cancel"
-                : "1–3  change choices        ENTER  send        F2  type it        ESC  cancel";
+                ? keys + "  change choices        ENTER  send        ESC  cancel"
+                : keys + "  change choices        ENTER  send        F2  type it        ESC  cancel";
+
+            if (customerSlots != null)
+                hintLabel.text = "1–3  customer     O  object     C  color     ENTER  send     F2  type     ESC  cancel";
 
             if (choices == null)
             {
@@ -230,6 +237,32 @@ namespace GroundingGame.UI
 
             choices.gameObject.SetActive(true);
             SelectedTarget = options[0][indices[0]];
+            var labels = new TextMeshProUGUI[options.Length];
+            if (validate != null) validateChoices = () => validate(indices);
+            void RefreshChoices(int row)
+            {
+                choiceChanged?.Invoke(row, indices);
+                for (int j = 0; j < labels.Length; j++) labels[j].text = options[j][indices[j]];
+                SelectedTarget = labels[0].text;
+            }
+
+            if (customerSlots != null)
+            {
+                // Slots can have gaps. Number 3 always refers to the third counter position.
+                selectCustomer = number =>
+                {
+                    int choice = Array.IndexOf(customerSlots, number);
+                    int row = indices.Length - 1;
+                    indices[row] = Mathf.Max(0, choice);
+                    RefreshChoices(row);
+                    if (choice < 0)
+                    {
+                        subtitleLabel.text = "Customer " + number + " isn't in this list. Choose another number or reopen T.";
+                        UiTween.Shake(card, 8f, 0.2f);
+                    }
+                };
+            }
+
             bool labeled = columnLabels != null && columnLabels.Length == options.Length;
             for (int i = 0; i < options.Length; i++)
             {
@@ -259,19 +292,21 @@ namespace GroundingGame.UI
 
                 var button = UiFactory.Button(choices, "Choice " + (i + 1), options[i][indices[i]],
                     UiTheme.Glass, UiTheme.Amber, UiTheme.Ink);
+                // Enter belongs to the panel. A clicked button must not cycle again on Submit.
+                button.navigation = new Navigation { mode = Navigation.Mode.None };
                 UiFactory.Place((RectTransform)button.transform,
                     new Vector2(x0, 0f),
                     new Vector2(x1, 1f),
                     new Vector2(3f, 0f),
                     new Vector2(-3f, labeled ? -18f : 0f));
                 var label = button.GetComponentInChildren<TextMeshProUGUI>();
+                labels[row] = label;
                 UiFactory.Stretch(label.rectTransform, 8f);
                 UiFactory.FitOneLine(label, 9f);
                 Action cycle = () =>
                 {
                     indices[row] = (indices[row] + 1) % options[row].Length;
-                    label.text = options[row][indices[row]];
-                    if (row == 0) SelectedTarget = label.text;
+                    RefreshChoices(row);
                 };
                 cycleChoice.Add(cycle);
                 button.onClick.AddListener(() => cycle());
@@ -307,17 +342,25 @@ namespace GroundingGame.UI
                 return;
             }
 
+            if (selectCustomer != null)
+            {
+                int number = InputGate.CustomerNumberPressed(keyboard);
+                if (number != 0) selectCustomer(number);
+                if (keyboard.oKey.wasPressedThisFrame) cycleChoice[0]();
+                if (keyboard.cKey.wasPressedThisFrame) cycleChoice[1]();
+            }
+
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame)
             {
                 Confirm();
                 return;
             }
 
-            if (cycleChoice.Count == 3)
+            if (selectCustomer == null && cycleChoice.Count >= 2)
             {
                 if (keyboard.digit1Key.wasPressedThisFrame) cycleChoice[0]();
                 if (keyboard.digit2Key.wasPressedThisFrame) cycleChoice[1]();
-                if (keyboard.digit3Key.wasPressedThisFrame) cycleChoice[2]();
+                if (cycleChoice.Count >= 3 && keyboard.digit3Key.wasPressedThisFrame) cycleChoice[2]();
             }
         }
 
@@ -330,6 +373,13 @@ namespace GroundingGame.UI
 
             if (onStructuredConfirm != null)
             {
+                string problem = validateChoices?.Invoke();
+                if (!string.IsNullOrEmpty(problem))
+                {
+                    subtitleLabel.text = problem;
+                    UiTween.Shake(card, 8f, 0.2f);
+                    return;
+                }
                 Action confirm = onStructuredConfirm;
                 CloseImmediate(true);
                 confirm();
@@ -402,6 +452,8 @@ namespace GroundingGame.UI
             cycleChoice.Clear();
             SelectedTarget = null;
             onStructuredConfirm = null;
+            selectCustomer = null;
+            validateChoices = null;
             onConfirm = null;
             onCancel = null;
             onSwitchMode = null;

@@ -1,0 +1,17 @@
+\documentclass[tikz,border=4pt]{standalone}
+\begin{document}
+\sffamily
+\begin{tikzpicture}[x=2.45cm,y=.081cm]
+\definecolor{sea}{HTML}{116763}
+\definecolor{navy}{HTML}{193451}
+\foreach \y in {60,70,80,90,100}{\draw[black!14] (.75,\y)--(5.25,\y);\node[left] at (.7,\y){\y\%};}
+\draw[navy,very thick] (1,100)--(5,100);
+\draw[sea,very thick] (1,67)--(2,78.67)--(3,83.33)--(4,83.33)--(5,88);
+\foreach \x/\y/\n in {1/67/4,2/78.67/5,3/83.33/4,4/83.33/6,5/88/5}{
+\fill[navy] (\x,100) circle (2.5pt) node[above=3pt]{\n/\n};
+\fill[sea] (\x,\y) circle (2.5pt) node[below=2pt]{\pgfmathprintnumber[precision=1]{\y}\%};
+\node at (\x,54){Shift \x};}
+\node[navy,anchor=west] at (.72,115){\bfseries Judged delivery accuracy};
+\node[sea,anchor=east] at (5.25,115){\bfseries Claimed confidence};
+\end{tikzpicture}
+\end{document}

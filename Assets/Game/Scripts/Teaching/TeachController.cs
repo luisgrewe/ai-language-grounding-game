@@ -27,6 +27,7 @@ namespace GroundingGame.Teaching
         private CompanionBrain companion;
         private InputAction interactAction;
 
+        public InteractableObject LastExample { get; private set; }
         public InteractableObject PendingTarget { get; private set; }
         public StallController Stall { private get; set; }
 
@@ -137,7 +138,23 @@ namespace GroundingGame.Teaching
             }
 
             TeachReport report;
-            if (Stall != null && ShiftFeatures.IsFeatureShift(Stall.CurrentShift) && ShiftFeatures.TryGetAxis(normalized, out var axis))
+            if (ShiftFeatures.UsesPhrases(Stall?.CurrentShift))
+            {
+                if (!ShiftFeatures.TryLesson(normalized, target.Descriptor, out var color, out var noun, out var error))
+                {
+                    RaiseNotice(error);
+                    return;
+                }
+                report = null;
+                if (color != null)
+                    report = knowledge.TeachFeature(color, target.ObjectId, target.Descriptor, GeneralizationAxis.Color);
+                if (noun != null)
+                    report = knowledge.TeachObject(noun, target.ObjectId, target.Descriptor);
+                normalized = noun ?? color;
+                if (color != null && noun != null)
+                    RaiseNotice("Zib can now use " + color + " and " + noun + " separately. Press T to combine them.");
+            }
+            else if (Stall != null && ShiftFeatures.IsFeatureShift(Stall.CurrentShift) && ShiftFeatures.TryGetAxis(normalized, out var axis))
             {
                 if (!ShiftFeatures.Matches(normalized, target.Descriptor))
                 {
@@ -159,6 +176,7 @@ namespace GroundingGame.Teaching
             // Let the game stage the belief before the alien drafts its spoken reaction.
             if (Taught != null)
             {
+                LastExample = target;
                 Taught(report);
             }
 

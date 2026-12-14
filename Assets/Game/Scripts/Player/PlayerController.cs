@@ -88,7 +88,7 @@ namespace GroundingGame.Player
             }
 
             if (Companion != null &&
-                Companion.Fsm.Current is GroundingGame.Companion.FetchingState fetch &&
+                Companion.Fsm?.Current is GroundingGame.Companion.FetchingState fetch &&
                 Companion.LastGuess?.target != null)
             {
                 Vector3 focus = fetch.IsApproaching

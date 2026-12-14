@@ -78,16 +78,24 @@ namespace GroundingGame.EditorTests
             Assert.IsTrue(colorOnly.anyTarget);
             Assert.AreEqual("blue", colorOnly.color);
             Assert.IsTrue(parser.Parse("blue").IsActionable);
-            var sized = parser.Parse("bring me something small and blue");
-            Assert.AreEqual("small", sized.targetWord);
-            Assert.AreEqual("blue", sized.color);
-            var sizedReply = OllamaReplyParser.ParsePlayerOrder(Reply(true, "small one", true, "blue", 0),
-                "bring a small blue one", Slots);
-            Assert.AreEqual("small", sizedReply.targetWord);
-            Assert.IsFalse(sizedReply.anyTarget);
             var order = parser.Parse("give customer two the mip");
             Assert.AreEqual("mip", order.targetWord);
             Assert.AreEqual(2, order.recipientSlot);
+        }
+
+        [Test]
+        public void ExplicitCustomerNumbersStayWithTheirItemAndColor()
+        {
+            foreach (var phrase in new[] { "customer #2", "customer number two", "the second customer" })
+            {
+                string input = "bring the blue crate to " + phrase;
+                var offline = new RuleBasedInterpreter().Parse(input);
+                Assert.AreEqual(2, offline.recipientSlot);
+                Assert.AreEqual("blue", offline.color);
+                Assert.AreEqual("crate", offline.targetWord);
+                var model = OllamaReplyParser.ParsePlayerOrder(Reply(true, "crate", false, "blue", 1), input, Slots);
+                Assert.AreEqual(2, model.recipientSlot);
+            }
         }
 
         [Test]

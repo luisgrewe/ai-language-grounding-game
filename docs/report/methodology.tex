@@ -1,0 +1,36 @@
+\section{Simulations and Results}
+\label{sec:results}
+
+We playtested \textit{Teach Me, Earthling} internally and recorded a three-minute gameplay demonstration. This section describes the playable implementation and the evidence available from development. Our evaluation focused on how the game responds to teaching, instructions, and corrections. We did not measure changes in players' understanding of AI.
+
+\subsection{Methodology}
+\label{sec:methodology}
+
+\subsubsection{Unity scene, characters, and assets}
+
+We developed the game in Unity 6 (6000.6.2f1) using C\#. The \texttt{ColonyMarket} scene contains a first-person player, Zib, customer characters, and twelve stock objects displayed around Stall 7. The scene uses Unity primitives, project-specific materials, and a reusable customer prefab. Pairs of objects, such as the red and blue crates and the small and large shards, give the player examples that differ in color or size.
+
+Zib uses Unity's navigation mesh to approach stock and return to the counter. Scripted animations include a vertical movement that varies with navigation speed, a celebratory spin following a successful delivery, and a lowered posture following a rejected handoff. Customers move toward assigned counter positions and leave after being served or running out of patience.
+
+\subsubsection{Internal playtesting}
+
+Both authors played the game during development. Together, we covered the four primary market shifts, from object naming and feature teaching to managing simultaneous customers and stock with handling requirements. We report the configurable fifth shift separately as an implemented scenario.
+
+A teaching interaction supplies an example of a word's meaning. For instance, the player can point at a blue crate, press \texttt{E}, and enter the word \emph{blue}. A delivery instruction asks Zib to act on that knowledge. The player can press \texttt{T}, specify blue, leave size open, and choose a customer. If Zib selects an unintended object, the player can interrupt the attempt with \texttt{R}, indicate a valid replacement with \texttt{E} when a correction is pending, and issue another instruction.
+
+\subsubsection{Gameplay measures}
+
+The current build distinguishes customer orders, instructions issued to Zib, and assistant handoffs evaluated at the counter. An order can require several instructions, and an interrupted attempt can lead to a correction before a handoff occurs.
+
+\paragraph{Order completion and delivery accuracy.}
+Order completion is the proportion of resolved orders filled by either the player or Zib. The remaining orders expire when customers lose patience. Delivery accuracy is the percentage of judged assistant handoffs that satisfy the order. The delivery error rate is the percentage of those handoffs that the customer rejects. Both delivery measures are undefined when no assistant handoff has been judged.
+
+\paragraph{Corrections and vocabulary mastery.}
+Corrections per instruction divides the number of completed vocabulary corrections by the number of instructions issued to Zib. An interruption alone does not count as a completed correction. For each word, mastery is the percentage of its recorded tests marked correct. A word with no tests remains unevaluated. A recipient error can count as a rejected delivery without counting as a failed vocabulary test.
+
+\paragraph{Timing.}
+The game reports the median time from the start of fetching until Zib marks the selected item. For typed requests, it separately records the median time from submission until an interpretation is prepared for review. The latter can include rule-based fallback and therefore measures the interpretation process as a whole.
+
+\subsubsection{Scope of the evidence}
+
+The authors were familiar with the intended behavior of the game. The demonstration and interface captures illustrate individual interactions. We did not conduct a controlled comparison of input methods, a performance benchmark, or a study with independent participants. The available evidence cannot establish whether first-time players learned to recognize grounding errors or became better at resolving ambiguous instructions.

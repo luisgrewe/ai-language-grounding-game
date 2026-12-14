@@ -65,6 +65,15 @@ namespace GroundingGame.Teaching
             {
                 string word = companion.LastFetchWord;
                 InteractableObject wrongItem = companion.LastGuess != null ? companion.LastGuess.target : null;
+                var order = companion.FetchRecipient?.Order;
+                if (order != null && order.HasColor &&
+                    (order.MatchesNoun(wrongItem) || order.requestedWord != word))
+                {
+                    companion.ReturnCarriedHome();
+                    companion.ReturnToFollow();
+                    companion.SayInstruction("Order stopped. Check the color and customer with T. I kept the object name.");
+                    return;
+                }
                 if (knowledge != null && wrongItem != null)
                 {
                     knowledge.RejectExample(word, wrongItem.ObjectId);
@@ -113,7 +122,7 @@ namespace GroundingGame.Teaching
             }
 
             string word = PendingWord;
-            if (Stall != null && ShiftFeatures.IsFeatureShift(Stall.CurrentShift) &&
+            if (Stall?.CurrentShift != null && Stall.CurrentShift.shiftNumber >= 2 &&
                 ShiftFeatures.IsFeatureWord(word) && !ShiftFeatures.Matches(word, intended.Descriptor))
             {
                 companion?.SayInstruction("That example isn't " + word + ". Point at any " + word + " item and press E.");

@@ -154,13 +154,10 @@ namespace GroundingGame.Companion
 
         public float ReviewFraction => reviewRemaining / ReviewSeconds;
 
-        private readonly Customer recipient;
-
-        public FetchingState(GuessResult guess, string word, Customer recipient)
+        public FetchingState(GuessResult guess, string word)
         {
             this.guess = guess;
             this.word = word;
-            this.recipient = recipient;
         }
 
         public string Name { get { return "Fetching"; } }
@@ -174,6 +171,7 @@ namespace GroundingGame.Companion
         public void Tick(CompanionBrain brain)
         {
             InteractableObject target = guess.target;
+            Customer recipient = brain.FetchRecipient;
             if (!ReferenceEquals(recipient, null) && !StallController.IsPresentForOrder(recipient))
             {
                 brain.SayInstruction("That order closed before pickup. Choose a waiting customer.");
@@ -214,7 +212,7 @@ namespace GroundingGame.Companion
                     brain.ReturnToFollow();
                     return;
                 }
-                brain.Fsm.Change(new DeliveringState(guess, word, recipient));
+                brain.Fsm.Change(new DeliveringState(guess, word));
                 return;
             }
 
@@ -260,13 +258,10 @@ namespace GroundingGame.Companion
         private bool handedOver;
         private bool waitingCare;
 
-        private readonly Customer recipient;
-
-        public DeliveringState(GuessResult guess, string word, Customer recipient)
+        public DeliveringState(GuessResult guess, string word)
         {
             this.guess = guess;
             this.word = word;
-            this.recipient = recipient;
         }
 
         public string Name { get { return "Delivering"; } }
@@ -277,16 +272,17 @@ namespace GroundingGame.Companion
             announced = false;
             waitingCare = true;
 
-            if (brain.Care != null && brain.Carried != null &&
+            // Earlier lessons can match hazardous stock before handling is introduced.
+            if (brain.CurrentShift == 5 && brain.Care != null && brain.Carried != null &&
                 brain.Care.TryPropose(brain.Carried, brain.CounterCrowded?.Invoke() == true,
-                    recipient != null ? recipient.PatienceFraction : 1f, action =>
+                    brain.FetchRecipient != null ? brain.FetchRecipient.PatienceFraction : 1f, action =>
                 {
                     if (brain.Fsm.Current != this) return;
                     waitingCare = false;
                     brain.Care.Apply(brain, action);
                     if (action != Careful.HandlingAction.Refuse && brain.DeliveryPoint != null)
                     {
-                        brain.SetDestination(brain.DeliveryPoint.position);
+                        brain.SetDestination(brain.HandoffPosition);
                     }
                 }))
             {
@@ -297,12 +293,13 @@ namespace GroundingGame.Companion
             waitingCare = false;
             if (brain.DeliveryPoint != null)
             {
-                brain.SetDestination(brain.DeliveryPoint.position);
+                brain.SetDestination(brain.HandoffPosition);
             }
         }
 
         public void Tick(CompanionBrain brain)
         {
+            Customer recipient = brain.FetchRecipient;
             if (!ReferenceEquals(recipient, null) && !StallController.IsPresentForOrder(recipient))
             {
                 brain.SayInstruction("That order closed. I put the item back; choose a waiting customer.");
@@ -328,7 +325,7 @@ namespace GroundingGame.Companion
                 brain.SayFrom(BarkLibrary.Delivering);
             }
 
-            brain.SetDestination(brain.DeliveryPoint.position);
+            brain.SetDestination(brain.HandoffPosition);
 
             if (elapsed > brain.FetchTimeout)
             {
@@ -337,7 +334,9 @@ namespace GroundingGame.Companion
                 return;
             }
 
-            if (brain.HasArrivedAt(brain.DeliveryPoint.position, brain.ArriveThreshold))
+            // Pickup reach overlaps adjacent queue slots. Hand over only in the selected lane.
+            float handoffRadius = brain.CurrentShift >= 4 ? 0.9f : brain.ArriveThreshold;
+            if (brain.HasArrivedAt(brain.HandoffPosition, handoffRadius))
             {
                 if (handedOver || (recipient != null && recipient.Phase == CustomerPhase.Arriving))
                 {

@@ -32,6 +32,8 @@ namespace GroundingGame.Persistence
 
         public List<VocabularyEntry> vocabulary = new List<VocabularyEntry>();
 
+        public List<Careful.CareExample> careExamples = new List<Careful.CareExample>();
+
         public SessionMetrics lifetimeMetrics = new SessionMetrics();
 
         /// <summary>Per-shift snapshots, which is the before/after/transfer record the report wants.</summary>
@@ -63,6 +65,7 @@ namespace GroundingGame.Persistence
         public void ForgetVocabulary()
         {
             vocabulary = new List<VocabularyEntry>();
+            careExamples = new List<Careful.CareExample>();
         }
     }
 

@@ -1,0 +1,35 @@
+\subsection{Software Architecture}
+\label{sec:software-architecture}
+
+We implemented \textit{Teach Me, Earthling} in Unity 6 using C\# components. Figure~\ref{fig:software-architecture} follows a delivery through the system. Unity uses the player's vocabulary examples to select an object and the customer's order to judge the handoff. Keeping these sources of information separate allows Zib to act consistently with a learned interpretation and still make a mistake.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{architecture-diagram.pdf}
+    \caption{Main interactions during an assistant delivery. The central column follows a confirmed instruction through selection, execution, and evaluation. Green arrows show game data, and dashed arrows show optional exchanges with the local language model.}
+    \label{fig:software-architecture}
+\end{figure}
+
+\subsubsection{Initialization and shared data}
+
+When the market scene loads, \texttt{GameBootstrap} loads or creates the player profile, restores the vocabulary, and initializes the controllers. It passes the same knowledge base to the teaching controller and the alien. A confirmed example can therefore affect the next selection immediately. A shared \texttt{GameContext} gives the interface access to these components and the current performance records.
+
+\subsubsection{Communication between components}
+
+The \texttt{InstructionController} resolves the recipient and passes the confirmed request to \texttt{CompanionBrain}. The alien uses \texttt{GuessResolver} to compare available stock with its vocabulary. Its finite-state machine then coordinates movement, pickup, and delivery. When an item requires special handling, the \texttt{CareController} presents a proposal for player confirmation.
+
+The components use C\# events to communicate changes during gameplay. For example, when Zib reaches the selected object, the \texttt{TargetCommitted} event activates the visual marker. At the counter, the \texttt{DeliveryArrived} event passes the attempted handoff to \texttt{StallController}. The stall checks the object against the recipient's order, records the outcome, and triggers the corresponding reaction.
+
+If a rejected handoff calls for a vocabulary correction, the stall raises a \texttt{CorrectionRequested} event. The \texttt{VerdictController} retains the word and rejected object until the player supplies another example or dismisses the correction. A recipient mismatch can therefore leave the vocabulary unchanged.
+
+\subsubsection{Local language model service}
+
+The Unity application communicates with a separate Ollama process through a shared HTTP client, \texttt{OllamaService}. This client manages requests for instruction and teaching interpretation, handling proposals, dialogue, and diary entries. Each component checks the response relevant to its task. For example, a proposed handling action must be applicable to the selected object, whereas a proposed feature word must agree with the teaching example.
+
+If the service is unavailable, the player can still teach individual words, construct structured orders, and correct selections. The same Unity components select objects and evaluate deliveries in either configuration.
+
+\subsubsection{Session data and persistence}
+
+The game distinguishes between information retained across restarts and information used during the current session. The \texttt{SaveSystem} stores the player profile in a local JSON file. The profile includes vocabulary entries, shift progression, credits, reputation, cumulative metrics, and a history of completed shifts.
+
+At the end of each shift, the stall creates a \texttt{ShiftRecord} containing the recorded outcomes, timing measures, and active feature settings. The next shift starts with new performance counters while retaining the learned vocabulary. Handling examples also remain available across shifts within a session, but the saved profile does not include them. Restarting the game can therefore restore Zib's vocabulary without restoring the same handling examples.

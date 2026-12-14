@@ -85,6 +85,8 @@ namespace GroundingGame.World
                 case Knowledge.GeneralizationAxis.Color: return color.ToString().ToLowerInvariant();
                 case Knowledge.GeneralizationAxis.Shape: return shape.ToString().ToLowerInvariant();
                 case Knowledge.GeneralizationAxis.Size: return size.ToString().ToLowerInvariant();
+                case Knowledge.GeneralizationAxis.ObjectKind:
+                    return shape.ToString().ToLowerInvariant() + "-shaped " + category.ToString().ToLowerInvariant();
                 case Knowledge.GeneralizationAxis.Category: return category.ToString().ToLowerInvariant();
                 default: return "this exact thing";
             }

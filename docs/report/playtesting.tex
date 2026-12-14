@@ -1,0 +1,21 @@
+% Sprint 3 draft. Replace the existing Simulations and Results section.
+\section{Simulations and Results}
+
+\subsection{Methodology}
+Both authors playtested the game internally. Together, we covered all four shifts. We also recorded a three-minute gameplay demonstration.
+
+\paragraph{Teaching and instruction.}
+Teaching gives the alien, Zib, an example of what a word means. In the second shift, for example, the player can point at a blue crate, press \texttt{E}, and enter \emph{blue}. An instruction asks Zib to act on a customer's order. For an order requesting something blue, the player can press \texttt{T}, select blue as the color, leave the size set to \texttt{ANY}, and select the customer. Any blue item satisfies that order, even if it differs from the crate used for teaching.
+
+\paragraph{Delivery accuracy.}
+The shift summary reports the proportion of Zib's judged deliveries that satisfy the customer's order. A cancelled attempt never reaches the order check and therefore contributes neither a success nor a failure. The delivery error rate is the number of incorrect handoffs divided by the total number of judged handoffs, expressed as a percentage. Both measures are undefined for a shift with no judged handoffs.
+
+\subsection{Results}
+\paragraph{Playable implementation.}
+The Sprint~2 prototype combined vocabulary teaching, structured instructions, item selection, delivery, and correction in a four-shift market. In the Sprint~3 build, the second shift gives players separate controls for size and color. This lets a player specify one property while leaving the other open. The distinction matters when interpreting a delivery. For example, a small blue object and a large blue object are equally valid choices for the order above. A request for a small blue object would exclude the larger one.
+
+% Add the demonstration link and screenshots when available.
+% Report observed outcomes separately from the illustrative example above.
+% If logs are available, give the number of runs and judged handoffs per shift.
+\paragraph{Scope of the evidence.}
+The two playtesters had designed the game and already knew how Zib selected items. We did not assess whether first-time players could explain those choices or whether their understanding of AI grounding changed after playing. We conducted no formal performance benchmark.

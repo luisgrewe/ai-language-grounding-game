@@ -6,17 +6,19 @@ MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 1b0438d3edf384ec89127416f3dc8b2d, type: 3}
-  m_Name: Order_Small
+  m_Name: Order_RedCrate
   m_EditorClassIdentifier: Assembly-CSharp::GroundingGame.Stall.OrderDefinition
-  requestedWord: small
+  requestedWord: crate
+  requiredColor: red
   acceptableObjectIds:
-  - shard_small
+  - crate_blue
+  - crate_red
   phrasings:
-  - I need a small one.
-  - Do you have anything small?
-  - A small object, please.
-  reward: 26
+  - A red crate, please.
+  - Can I get a red crate?
+  reward: 28
   patienceSeconds: 90

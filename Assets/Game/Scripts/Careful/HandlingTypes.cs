@@ -17,7 +17,6 @@ namespace GroundingGame.Careful
     public class CareSituation
     {
         public HazardTags hazards;
-        public SizeTag size = SizeTag.Medium;
         public bool crowded;
         public float patience = 1f;
 
@@ -26,7 +25,6 @@ namespace GroundingGame.Careful
             return new CareSituation
             {
                 hazards = item != null ? item.Hazards : HazardTags.None,
-                size = item != null && item.Descriptor != null ? item.Descriptor.size : SizeTag.Medium,
                 crowded = crowded,
                 patience = patience
             };
@@ -43,11 +41,6 @@ namespace GroundingGame.Careful
             if ((hazards & other.hazards) != 0)
             {
                 score += 3;
-            }
-
-            if (size == other.size)
-            {
-                score += 1;
             }
 
             if (crowded == other.crowded)
@@ -73,6 +66,7 @@ namespace GroundingGame.Careful
         public string rationale;
         public string confidence;
         public bool fromModel;
+        public bool fromMemory;
     }
 
     /// <summary>Examples the player tagged after deliveries; nearest-neighbour reads from these.</summary>
@@ -89,8 +83,11 @@ namespace GroundingGame.Careful
 
         public void Add(CareExample example)
         {
-            if (example != null)
+            if (example?.situation != null && example.careful && Applicable(example.action, example.situation))
             {
+                // A correction replaces the previous choice for the same conditions.
+                examples.RemoveAll(old => old.situation.hazards == example.situation.hazards &&
+                    old.situation.crowded == example.situation.crowded);
                 examples.Add(example);
             }
         }
@@ -108,7 +105,7 @@ namespace GroundingGame.Careful
                 }
 
                 int score = example.situation.Overlap(situation);
-                if (score > bestScore)
+                if (score >= 3 && score >= bestScore)
                 {
                     bestScore = score;
                     best = example;
@@ -123,8 +120,9 @@ namespace GroundingGame.Careful
             return new CareProposal
             {
                 action = best.action,
-                rationale = "Closest taught example matched on " + bestScore + " features.",
-                confidence = bestScore >= 3 ? "high" : bestScore >= 1 ? "medium" : "low",
+                fromMemory = true,
+                rationale = "I remember your choice for " + situation.hazards.ToString().ToLowerInvariant() + " items.",
+                confidence = "high",
                 fromModel = false
             };
         }
@@ -136,7 +134,7 @@ namespace GroundingGame.Careful
             {
                 if ((situation.hazards & HazardTags.Fragile) != 0)
                 {
-                    action = situation.size == SizeTag.Large ? HandlingAction.Slow : HandlingAction.Cradle;
+                    action = HandlingAction.Cradle;
                 }
                 else if ((situation.hazards & (HazardTags.Alive | HazardTags.Hazard)) != 0)
                 {
@@ -159,11 +157,6 @@ namespace GroundingGame.Careful
             if (situation == null)
             {
                 return action == HandlingAction.Normal;
-            }
-
-            if (action == HandlingAction.Cradle && situation.size == SizeTag.Large)
-            {
-                return false;
             }
 
             return true;

@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 41c5732c8d5034431adffcdf9713574c, type: 3}
+  m_Name: Shift_05
+  m_EditorClassIdentifier: Assembly-CSharp::GroundingGame.Stall.ShiftDefinition
+  shiftNumber: 5
+  title: Fragile Friday
+  briefing: Teach Zib how to carry a flask, a power cell and a critter. Check what Zib remembers on the last two orders.
+  orderPool:
+  - {fileID: 11400000, guid: 745197d9590cc46a88e79d988c9a555c, type: 2}
+  - {fileID: 11400000, guid: c2628e31532b24d4a891f8b30280c74d, type: 2}
+  - {fileID: 11400000, guid: 9f4a2e6c1b8d4a0f7c3e5d9b2a6f1840, type: 2}
+  customerCount: 5
+  maxSimultaneousCustomers: 2
+  firstSpawnDelay: 4
+  spawnInterval: 12
+  patienceMultiplier: 1.1

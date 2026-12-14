@@ -122,6 +122,33 @@ namespace GroundingGame.Core
             pauseMenu = pauseRef;
         }
 
+#if UNITY_EDITOR
+        // Script recompilation drops non-serializable runtime objects (FSM, vocabulary,
+        // callbacks). Resume from the saved shift instead of running a half-wired scene.
+        private bool started;
+
+        private void OnEnable()
+        {
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += SaveBeforeReload;
+            if (started && Application.isPlaying && companion != null && companion.Fsm == null)
+            {
+                Time.timeScale = 1f;
+                SceneManager.LoadScene(gameObject.scene.buildIndex);
+            }
+        }
+
+        private void OnDisable()
+        {
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= SaveBeforeReload;
+        }
+
+        private void SaveBeforeReload()
+        {
+            if (started && saveSystem != null && companion != null && companion.Knowledge != null)
+                saveSystem.SaveNow();
+        }
+#endif
+
         private void Start()
         {
             ShelfReadability.Apply();
@@ -204,6 +231,8 @@ namespace GroundingGame.Core
             }
 
             companion.Care = care;
+            if (profile.careExamples != null)
+                foreach (var example in profile.careExamples) care.Memory.Add(example);
             care.Backend = ollama;
             stall.AwaitingModel = () => instruct.IsInterpreting ||
                 (teachingPhraseHandle != null && !teachingPhraseHandle.Finished) || care.IsThinking;
@@ -215,6 +244,9 @@ namespace GroundingGame.Core
             Greet(knowledge);
 
             stall.BeginShift(profile.shiftNumber);
+#if UNITY_EDITOR
+            started = true;
+#endif
         }
 
         private void SetUpLanguage()
@@ -382,7 +414,6 @@ namespace GroundingGame.Core
             {
                 case GeneralizationAxis.Color: return "colour";
                 case GeneralizationAxis.Shape: return "shape";
-                case GeneralizationAxis.Size: return "size";
                 case GeneralizationAxis.Category: return "kind";
                 default: return "exact item";
             }
@@ -400,21 +431,29 @@ namespace GroundingGame.Core
             HandlingAction alt = proposal.action == HandlingAction.Slow ? HandlingAction.Cradle : HandlingAction.Slow;
             if (!CareMemory.Applicable(alt, situation)) alt = HandlingAction.Normal;
             ctx.Choices.Show(
-                "Handle with care?",
+                "How should I carry the " + (companion.Carried?.DisplayName ?? "item") + "?",
                 proposal.rationale + " Suggested: " + proposal.action + " (" + proposal.confidence + "). Esc cancels the order.",
                 proposal.action.ToString(),
                 alt.ToString(),
                 () =>
                 {
-                    ctx.Care.Remember(situation, proposal.action, true);
+                    RememberCare(situation, proposal.action);
                     continueWith(proposal.action);
                 },
                 () =>
                 {
-                    ctx.Care.Remember(situation, alt, true);
+                    RememberCare(situation, alt);
                     continueWith(alt);
                 },
                 companion.ReturnToFollow);
+        }
+
+        private void RememberCare(CareSituation situation, HandlingAction action)
+        {
+            if (action == HandlingAction.Refuse) return;
+            ctx.Care.Remember(situation, action, true);
+            ctx.Profile.careExamples = new List<CareExample>(ctx.Care.Memory.Examples);
+            saveSystem.MarkDirty();
         }
 
         private void OnDeliveryJudged(DeliveryAttempt attempt, Customer customer, bool correct, ConsequenceEvent consequence)
@@ -432,7 +471,9 @@ namespace GroundingGame.Core
             }
 
             string wanted = null;
-            if (customer != null && customer.Order != null && customer.Order.acceptableObjectIds != null &&
+            if (customer != null && customer.Order != null && customer.Order.HasColor)
+                wanted = customer.Order.RequestLabel;
+            else if (customer != null && customer.Order != null && customer.Order.acceptableObjectIds != null &&
                 customer.Order.acceptableObjectIds.Length > 0)
             {
                 InteractableObject stock = WorldRegistry.Find(customer.Order.acceptableObjectIds[0]);
@@ -509,7 +550,10 @@ namespace GroundingGame.Core
             string featureWord = FeatureWordForPrompt(required);
             bool featureLesson = !string.IsNullOrEmpty(featureWord);
             string axisLabel = ShiftFeatures.AxisLabel(featureWord);
-            string subtitle = BuildTeachSubtitle(target, required, featureWord);
+            bool phrases = ShiftFeatures.UsesPhrases(stall?.CurrentShift);
+            string subtitle = phrases
+                ? "Type the name or a color and name together, like green berry. Zib remembers both words."
+                : BuildTeachSubtitle(target, required, featureWord);
             if (!string.IsNullOrEmpty(message))
             {
                 subtitle = message + " " + subtitle;
@@ -519,7 +563,7 @@ namespace GroundingGame.Core
                 featureLesson ? "teach a " + axisLabel : "teach a word",
                 featureLesson ? "What " + axisLabel + " is this?" : "What is this called?",
                 subtitle,
-                featureLesson ? "word or short phrase" : !string.IsNullOrEmpty(required) ? required : "type a word...",
+                phrases ? "name or color + name" : featureLesson ? "word or short phrase" : !string.IsNullOrEmpty(required) ? required : "type a word...",
                 UiTheme.Cyan,
                 OnTeachTextSubmitted,
                 CancelTeachPrompt);
@@ -540,6 +584,17 @@ namespace GroundingGame.Core
             if (target == null || string.IsNullOrEmpty(normalized))
             {
                 CancelTeachPrompt();
+                return;
+            }
+
+            if (ShiftFeatures.UsesPhrases(stall?.CurrentShift))
+            {
+                if (!ShiftFeatures.TryLesson(normalized, target.Descriptor, out _, out _, out var error))
+                {
+                    OpenTeachPrompt(target, error, text);
+                    return;
+                }
+                teach.SubmitWord(normalized);
                 return;
             }
 
@@ -571,7 +626,7 @@ namespace GroundingGame.Core
 
             if (ollama == null || !ollama.IsReady)
             {
-                OpenTeachPrompt(target, "The local model isn't ready. Try entering the color or size word only.", text);
+                OpenTeachPrompt(target, "The local model isn't ready. Try entering the color word only.", text);
                 return;
             }
 
@@ -580,8 +635,8 @@ namespace GroundingGame.Core
             string body = TeachingPhraseInterpreter.BuildRequestBody(ollama, text, target.Descriptor);
             teachPrompt.Open(
                 "interpreting",
-                "Working out the color or size",
-                "Checking the color or size in your phrase against the item you pointed at.",
+                "Working out the color",
+                "Checking the color in your phrase against the item you pointed at.",
                 string.Empty,
                 UiTheme.Cyan,
                 null,
@@ -620,7 +675,7 @@ namespace GroundingGame.Core
             GeneralizationAxis axis;
             if (result == null || !result.ok)
             {
-                reason = "I couldn't interpret that phrase. Try a short sentence or enter one color or size word.";
+                reason = "I couldn't interpret that phrase. Try a short sentence or enter one color word.";
                 OpenTeachPrompt(target, reason, phrase);
                 return;
             }
@@ -646,7 +701,7 @@ namespace GroundingGame.Core
             string word,
             GeneralizationAxis axis)
         {
-            string dimension = axis == GeneralizationAxis.Color ? "color" : "size";
+            string dimension = "color";
             string subtitle = "I read \"" + phrase + "\" as the " + dimension + " \"" + word +
                 "\" for the " + GuessEvidence.Phrase(target.Descriptor) +
                 ". Confirm or edit the one-word label.";
@@ -674,7 +729,7 @@ namespace GroundingGame.Core
 
             if (!ShiftFeatures.IsFeatureWord(normalized))
             {
-                OpenTeachPrompt(target, "Confirm a color or size (red, blue, small or large), or edit the phrase.", word);
+                OpenTeachPrompt(target, "Confirm a color (" + string.Join(", ", ShiftFeatures.Words) + "), or edit the phrase.", word);
                 return;
             }
 
@@ -804,6 +859,11 @@ namespace GroundingGame.Core
             // while they walk up never arms the T word prefill.
             bool present = stall != null && stall.FindPresent() != null;
             instruct.NoteTeachPrefill(word, present);
+            if (present && report?.entry?.hypothesis != null && ShiftFeatures.UsesPhrases(stall.CurrentShift))
+            {
+                var item = teach.LastExample;
+                if (item != null) instruct.PendingPrefillColor = item.Descriptor.DescribeAxis(GeneralizationAxis.Color);
+            }
         }
 
         private void OnFeatureCorrectionApplied(TeachReport report)
@@ -814,7 +874,7 @@ namespace GroundingGame.Core
         private void StageFeatureBelief(TeachReport report)
         {
             if (report == null || report.entry == null || ctx == null || ctx.Knowledge == null ||
-                !ShiftFeatures.IsFeatureShift(stall != null ? stall.CurrentShift : null))
+                stall?.CurrentShift == null || stall.CurrentShift.shiftNumber < 2)
             {
                 return;
             }
@@ -844,11 +904,27 @@ namespace GroundingGame.Core
 
             // Keep the selector aligned with a known request; use the just-taught word as a fallback.
             string prefill = instruct.PendingPrefillWord;
-            string requestedWord = stall.FindPresent()?.Order?.requestedWord;
+            var order = stall.FindPresent()?.Order;
+            // Keep the modifier tied to its noun when several customers share the counter.
+            if (!string.IsNullOrEmpty(prefill) && ShiftFeatures.UsesPhrases(stall.CurrentShift))
+            {
+                foreach (var customer in stall.ActiveCustomers)
+                {
+                    if (StallController.IsPresentForOrder(customer) && customer.Order?.requestedWord == prefill &&
+                        (!customer.Order.HasColor || customer.Order.requiredColor == instruct.PendingPrefillColor))
+                    {
+                        order = customer.Order;
+                        break;
+                    }
+                }
+            }
+            string requestedWord = order?.requestedWord;
             bool requestIsKnown = !string.IsNullOrEmpty(requestedWord) &&
                 ctx.Knowledge != null && ctx.Knowledge.Knows(requestedWord);
             OpenStructuredPrompt(new ActionProposal
             {
+                color = order != null && order.HasColor && requestIsKnown && ctx.Knowledge.KnowsColor(order.requiredColor)
+                    ? order.requiredColor : null,
                 targetWord = requestIsKnown
                     ? requestedWord
                     : !string.IsNullOrEmpty(prefill) ? prefill : requestedWord
@@ -880,16 +956,14 @@ namespace GroundingGame.Core
             string parsedTarget = ConceptMatcher.Normalize(draft.targetWord);
             GeneralizationAxis parsedAxis;
             bool hasParsedAxis = ShiftFeatures.TryGetAxis(parsedTarget, out parsedAxis);
-            bool splitFeatureAxes = featureShift &&
+            bool colorOnly = featureShift &&
                 (string.IsNullOrEmpty(parsedTarget) || hasParsedAxis);
 
-            var targets = splitFeatureAxes
-                ? BuildTaughtAxisChoices(GeneralizationAxis.Size)
-                : BuildTargetChoices(featureShift, shiftNumber);
+            var targets = colorOnly ? new List<string>() : BuildTargetChoices(featureShift);
             string[] columnLabels;
-            if (splitFeatureAxes)
+            if (colorOnly)
             {
-                columnLabels = new[] { "Size", "Color", "Customer" };
+                columnLabels = new[] { "Color", "Customer" };
             }
             else if (featureShift)
             {
@@ -897,18 +971,20 @@ namespace GroundingGame.Core
             }
             else
             {
-                columnLabels = new[] { shiftNumber <= 1 ? "Object" : "Word", "Color", "Customer" };
+                columnLabels = shiftNumber >= 4
+                    ? new[] { "O · Object", "C · Color", "1–3 · Customer" }
+                    : new[] { "Object", "Color", "Customer" };
             }
 
-            var colors = splitFeatureAxes
+            var colors = colorOnly || shiftNumber >= 3
                 ? BuildTaughtAxisChoices(GeneralizationAxis.Color)
                 : BuildAvailableColorChoices();
 
-            if (splitFeatureAxes && typed)
+            if ((colorOnly || shiftNumber >= 3) && typed)
             {
                 string interpretedColor = !string.IsNullOrEmpty(draft.color)
                     ? draft.color
-                    : hasParsedAxis && parsedAxis == GeneralizationAxis.Color ? parsedTarget : null;
+                    : colorOnly && hasParsedAxis ? parsedTarget : null;
                 string colorChoice = string.IsNullOrEmpty(interpretedColor)
                     ? null
                     : interpretedColor.ToUpperInvariant();
@@ -916,16 +992,9 @@ namespace GroundingGame.Core
                 {
                     colors.Insert(1, colorChoice);
                 }
-
-                if (draft.IsActionable && !draft.anyTarget &&
-                    hasParsedAxis && parsedAxis == GeneralizationAxis.Size &&
-                    !targets.Contains(parsedTarget))
-                {
-                    targets.Insert(1, parsedTarget);
-                }
             }
 
-            var recipients = new List<string> { "ANY" };
+            var recipients = new List<string> { shiftNumber >= 4 ? "Choose customer" : "ANY" };
             var slots = new List<int> { 0 };
             var occupants = new List<Customer> { null };
             int presentCount = 0;
@@ -940,7 +1009,8 @@ namespace GroundingGame.Core
                     firstPresentSlot = slot;
                 }
 
-                recipients.Add("Customer " + slot);
+                recipients.Add("Customer " + slot + (shiftNumber >= 4
+                    ? " · " + stall.PresentInSlot(slot).Order.RequestLabel : ""));
                 slots.Add(slot);
                 occupants.Add(stall.PresentInSlot(slot));
             }
@@ -948,11 +1018,11 @@ namespace GroundingGame.Core
             // A typed word the alien was never taught stays selectable: it will borrow a similar
             // word or go for something salient, which is the point of the lesson.
             if (typed && draft.IsActionable && !draft.anyTarget &&
-                parsedTarget.Length > 0 && !splitFeatureAxes && !targets.Contains(parsedTarget))
+                parsedTarget.Length > 0 && !colorOnly && !targets.Contains(parsedTarget))
             {
                 targets.Insert(1, parsedTarget);
             }
-            else if (!typed && !splitFeatureAxes && parsedTarget.Length > 0 && !targets.Contains(parsedTarget) &&
+            else if (!typed && !colorOnly && parsedTarget.Length > 0 && !targets.Contains(parsedTarget) &&
                      ctx.Knowledge != null && ctx.Knowledge.Knows(parsedTarget))
             {
                 // Keep a just-taught word selectable if it is absent from the current shift's list.
@@ -961,7 +1031,7 @@ namespace GroundingGame.Core
 
             int targetIndex = typed && draft.anyTarget ? 0 : targets.IndexOf(parsedTarget);
             string colorPrefill = draft.color;
-            if (splitFeatureAxes && string.IsNullOrEmpty(colorPrefill) &&
+            if (colorOnly && string.IsNullOrEmpty(colorPrefill) &&
                 hasParsedAxis && parsedAxis == GeneralizationAxis.Color)
             {
                 colorPrefill = parsedTarget;
@@ -969,11 +1039,6 @@ namespace GroundingGame.Core
 
             int colorIndex = colors.FindIndex(color =>
                 string.Equals(color, colorPrefill, System.StringComparison.OrdinalIgnoreCase));
-            if (splitFeatureAxes && hasParsedAxis && parsedAxis == GeneralizationAxis.Color)
-            {
-                targetIndex = 0;
-            }
-
             bool heardPresentSlot = typed && draft.recipientSlot != 0 && stall.PresentInSlot(draft.recipientSlot) != null;
             if (typed && draft.recipientSlot != 0 && !heardPresentSlot)
             {
@@ -985,17 +1050,19 @@ namespace GroundingGame.Core
                 ? draft.recipientSlot
                 : draft.recipientSlot == 0 && presentCount == 1 ? firstPresentSlot : draft.recipientSlot;
             int slotIndex = slots.IndexOf(defaultRecipientSlot);
-            int[] indices = { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) };
+            int[] indices = colorOnly
+                ? new[] { Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) }
+                : new[] { Mathf.Max(0, targetIndex), Mathf.Max(0, colorIndex), Mathf.Max(0, slotIndex) };
             int[] prefilled = (int[])indices.Clone();
 
             string subtitle;
             if (typed)
             {
-                subtitle = HeardSummary(draft, featureShift);
+                subtitle = HeardSummary(draft, colorOnly);
             }
-            else if (splitFeatureAxes)
+            else if (colorOnly)
             {
-                subtitle = "Choose a learned size or color word, then a customer.";
+                subtitle = "Choose a learned color, then a customer.";
             }
             else if (featureShift)
             {
@@ -1003,60 +1070,110 @@ namespace GroundingGame.Core
             }
             else
             {
-                subtitle = "Fetch an object and deliver it. Add a colour or customer to narrow the choice.";
+                subtitle = shiftNumber >= 4 ? "Press the customer number to load their request. Check the words before sending."
+                    : shiftNumber == 3 ? "Combine a learned object and color. Press E at the shelf to teach a missing word."
+                    : "Fetch an object and deliver it. Add a colour or customer to narrow the choice.";
+            }
+
+            // Suggestions may fill untouched fields, never overwrite explicit button or F2 choices.
+            bool objectChosen = typed && draft.IsActionable && !draft.anyTarget && parsedTarget.Length > 0;
+            bool colorChosen = typed && draft.IsActionable && !string.IsNullOrEmpty(draft.color);
+            string ValidateRecipient(int[] selected)
+            {
+                if (shiftNumber < 4) return null;
+                int index = selected[2];
+                if (index == 0) return "Choose a waiting customer with 1, 2 or 3 before sending.";
+                Customer customer = occupants[index];
+                int number = slots[index];
+                if (customer == null || stall.PresentInSlot(number) != customer)
+                    return "That customer has left. Select another customer, or press Esc and reopen T for new arrivals.";
+                var order = customer.Order;
+                string want = "Customer " + number + " wants " + order.RequestLabel + ". ";
+                if (selected[0] == 0 || !ctx.Knowledge.Knows(targets[selected[0]]))
+                    return want + "Choose a learned object with O, or press Esc and teach it with E.";
+                if (order.HasColor && !string.Equals(colors[selected[1]], order.requiredColor,
+                    System.StringComparison.OrdinalIgnoreCase))
+                    return want + "Change the color with C or select another customer.";
+                // Keep invented names valid. Only flag a known, different menu noun.
+                string noun = targets[selected[0]];
+                if (noun != order.requestedWord &&
+                    shift.orderPool.Exists(other => other != null && other.requestedWord == noun))
+                    return want + "Change the object with O or select another customer.";
+                return null;
             }
 
             instructPrompt.OpenChoices(
                 subtitle,
-                new[] { targets.ToArray(), colors.ToArray(), recipients.ToArray() },
+                colorOnly
+                    ? new[] { colors.ToArray(), recipients.ToArray() }
+                    : new[] { targets.ToArray(), colors.ToArray(), recipients.ToArray() },
                 indices,
                 chosen =>
                 {
-                    if (chosen[2] != 0 && (occupants[chosen[2]] == null ||
-                        stall.PresentInSlot(slots[chosen[2]]) != occupants[chosen[2]]))
+                    int recipientChoice = chosen[chosen.Length - 1];
+                    int colorChoice = chosen[chosen.Length - 2];
+                    if (recipientChoice != 0 && (occupants[recipientChoice] == null ||
+                        stall.PresentInSlot(slots[recipientChoice]) != occupants[recipientChoice]))
                     {
                         instruct.CancelPrompt();
                         instruct.RaiseNotice("That customer is no longer available. Press T to choose a waiting customer.");
                         return;
                     }
-                    string selectedSize = splitFeatureAxes && chosen[0] != 0
-                        ? targets[chosen[0]]
-                        : null;
-                    string selectedColor = chosen[1] == 0 ? null : colors[chosen[1]];
-                    if (splitFeatureAxes && selectedSize != null && selectedColor != null &&
-                        !ctx.Knowledge.Knows(selectedColor))
-                    {
-                        instruct.CancelPrompt();
-                        instruct.RaiseNotice("Teach the color before combining it with a size, or send just one word.");
-                        return;
-                    }
-                    string selectedTargetWord = splitFeatureAxes
-                        ? ShiftFeatures.TargetWordForSelection(selectedSize, selectedColor)
+                    string selectedColor = colorChoice == 0 ? null : colors[colorChoice];
+                    string selectedTargetWord = colorOnly
+                        ? selectedColor?.ToLowerInvariant()
                         : chosen[0] == 0 ? null : targets[chosen[0]];
 
                     instruct.SubmitProposal(new ActionProposal
                     {
                         actionType = GameActionType.Fetch,
                         targetWord = selectedTargetWord,
-                        anyTarget = splitFeatureAxes
+                        anyTarget = colorOnly
                             ? string.IsNullOrEmpty(selectedTargetWord)
                             : chosen[0] == 0,
                         // A color-only lesson is a vocabulary test, not an omniscient shelf filter.
-                        color = splitFeatureAxes && selectedSize == null ? null : selectedColor,
-                        recipientSlot = slots[chosen[2]],
+                        color = colorOnly ? null : selectedColor,
+                        recipientSlot = slots[recipientChoice],
                         source = typed ? InputSource.Typed : InputSource.Structured,
                         editedAfterParse = typed && !SameChoices(prefilled, chosen)
                     });
                 },
                 instruct.CancelPrompt,
                 () => OpenTypedPrompt(draft),
-                columnLabels);
+                columnLabels,
+                (row, selected) =>
+                {
+                    if (shiftNumber < 4) return;
+                    if (row == 0) objectChosen = true;
+                    if (row == 1) colorChosen = true;
+                    Customer customer = occupants[selected[2]];
+                    if (customer == null || customer.Order == null)
+                    {
+                        instructPrompt.SubtitleLabel.text = "Choose a waiting customer with 1, 2 or 3.";
+                        return;
+                    }
+                    var order = customer.Order;
+                    if (row == 2)
+                    {
+                        if (!objectChosen)
+                            selected[0] = ctx.Knowledge.Knows(order.requestedWord)
+                                ? Mathf.Max(0, targets.IndexOf(order.requestedWord)) : 0;
+                        if (!colorChosen)
+                            selected[1] = order.HasColor && ctx.Knowledge.KnowsColor(order.requiredColor)
+                                ? Mathf.Max(0, colors.IndexOf(order.requiredColor.ToUpperInvariant())) : 0;
+                    }
+                    instructPrompt.SubtitleLabel.text = ValidateRecipient(selected) ??
+                        "Send " + (selected[1] == 0 ? "" : colors[selected[1]].ToLowerInvariant() + " ") +
+                        targets[selected[0]] + " to Customer " + slots[selected[2]] + ". Press Enter to confirm.";
+                },
+                shiftNumber >= 4 ? slots.ToArray() : null,
+                ValidateRecipient);
         }
 
         /// <summary>
-        /// Target-word choices for ordinary shifts and Shift 2 entries that are not color/size words.
+        /// Target-word choices for ordinary shifts and Shift 2 entries that are not color words.
         /// </summary>
-        private List<string> BuildTargetChoices(bool featureShift, int shiftNumber)
+        private List<string> BuildTargetChoices(bool featureShift)
         {
             var objects = new List<string>();
             var features = new List<string>();
@@ -1088,14 +1205,9 @@ namespace GroundingGame.Core
             {
                 targets.AddRange(features);
             }
-            else if (shiftNumber <= 1)
-            {
-                targets.AddRange(objects);
-            }
             else
             {
                 targets.AddRange(objects);
-                targets.AddRange(features);
             }
 
             return targets;
@@ -1114,7 +1226,7 @@ namespace GroundingGame.Core
                     }
 
                     GeneralizationAxis wordAxis;
-                    if (ShiftFeatures.TryGetAxis(entry.Word, out wordAxis) && wordAxis == axis)
+                    if (ShiftFeatures.TryGetAxis(entry.Word, out wordAxis) && wordAxis == axis && ctx.Knowledge.KnowsColor(entry.Word))
                     {
                         learned.Add(axis == GeneralizationAxis.Color
                             ? entry.Word.ToUpperInvariant()
@@ -1161,7 +1273,7 @@ namespace GroundingGame.Core
         /// Shows the player what the model took from their sentence, separately from what the alien
         /// will then decide the words mean.
         /// </summary>
-        private string HeardSummary(ActionProposal heard, bool featureShift)
+        private string HeardSummary(ActionProposal heard, bool colorOnly)
         {
             string source = "It heard: ";
             switch (heard.failureReason)
@@ -1187,29 +1299,26 @@ namespace GroundingGame.Core
             }
             string target;
             string color;
-            GeneralizationAxis axis;
-            if (featureShift && ShiftFeatures.TryGetAxis(heard.targetWord, out axis))
+            if (colorOnly)
             {
-                target = axis == GeneralizationAxis.Size
-                    ? "Size " + heard.targetWord.ToUpperInvariant()
-                    : "ANY size";
+                target = string.Empty;
                 string colorWord = !string.IsNullOrEmpty(heard.color)
                     ? heard.color
-                    : axis == GeneralizationAxis.Color ? heard.targetWord : null;
+                    : heard.targetWord;
                 color = string.IsNullOrEmpty(colorWord) ? "ANY" : colorWord.ToUpperInvariant();
             }
             else
             {
-                string anyLabel = featureShift ? "ANY size or color" : "ANY object";
+                string anyLabel = "ANY object";
                 target = heard.anyTarget || string.IsNullOrEmpty(heard.targetWord)
                     ? anyLabel
-                    : featureShift ? "Learned word " + heard.targetWord : heard.targetWord;
+                    : heard.targetWord;
                 color = string.IsNullOrEmpty(heard.color) ? "ANY" : heard.color.ToUpperInvariant();
             }
 
             string customer = heard.recipientSlot == 0 ? "ANY customer" : "Customer " + heard.recipientSlot;
-            string line = source + target + "  ·  Color " + color +
-                "  ·  " + customer + ". ENTER sends, 1–3 adjusts.";
+            string line = source + (colorOnly ? "" : target + "  ·  ") + "Color " + color +
+                "  ·  " + customer + ". Check the choices before sending.";
 
             if (heard.recipientSlot != 0 && stall.PresentInSlot(heard.recipientSlot) == null)
             {
@@ -1274,6 +1383,7 @@ namespace GroundingGame.Core
 
         private void OnShiftStarted(ShiftDefinition shift)
         {
+            instruct.ClearPendingPrefill();
             if (llm != null)
             {
                 llm.KeepWarm();

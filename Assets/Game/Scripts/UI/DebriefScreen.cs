@@ -144,6 +144,8 @@ namespace GroundingGame.UI
                 return;
             }
 
+            continueButton.GetComponentInChildren<TMP_Text>(true).text =
+                record.shiftNumber >= 5 ? "REPLAY SHIFT 5" : "START NEXT SHIFT";
             titleLabel.text = string.Format("Shift {0} wrapped", record.shiftNumber);
             earningsLabel.text = string.Format("{0:+0;-0} cr", record.creditsEarned);
             earningsLabel.color = record.creditsEarned >= 0 ? UiTheme.Amber : UiTheme.Red;

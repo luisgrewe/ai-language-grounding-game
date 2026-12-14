@@ -73,7 +73,8 @@ namespace GroundingGame.Companion
                 {
                     target = null,
                     kind = GuessKind.MappingUnavailable,
-                    spokenReason = "There is nothing left on the shelves!",
+                    spokenReason = string.IsNullOrEmpty(color) ? "There is nothing left on the shelves!"
+                        : "There is no " + color.ToLowerInvariant() + " item available.",
                     baseConfidence = 0f
                 };
             }
@@ -98,7 +99,7 @@ namespace GroundingGame.Companion
                 {
                     result.target = null;
                     result.spokenReason = "No available " + color.ToLowerInvariant() + " item matches what I learned for \"" + word +
-                        "\". Change the word or color and try again.";
+                        "\". Point at the matching item and teach the color and name together.";
                 }
                 return result;
             }

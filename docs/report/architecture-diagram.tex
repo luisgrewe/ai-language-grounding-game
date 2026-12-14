@@ -1,0 +1,53 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{navy}{HTML}{193451}
+\definecolor{sea}{HTML}{116763}
+\definecolor{plum}{HTML}{684384}
+\begin{document}
+\sffamily
+\begin{tikzpicture}[x=1cm,y=1cm,text=navy,
+box/.style={rounded corners=3pt,draw=navy,fill=navy!5,line width=.8pt,
+align=center,text width=3.78cm,minimum height=1.42cm,inner sep=3pt,font=\small},
+main/.style={box,fill=navy,text=white,text width=4.18cm},
+store/.style={box,draw=sea,fill=sea!6,text=sea},
+model/.style={box,draw=plum,fill=plum!5,text=plum},
+flow/.style={draw=navy,line width=.85pt,-{Stealth[length=2mm]}},
+data/.style={flow,draw=sea},
+opt/.style={flow,draw=plum,densely dashed,{Stealth[length=2mm]}-{Stealth[length=2mm]}},
+tag/.style={font=\footnotesize,fill=white,inner sep=1.5pt}]
+\node[main] (input) at (0,0) {\textbf{Player interaction}\\Teach, instruct or correct};
+\node[main] (choice) at (0,-2.35) {\textbf{Object selection}\\GuessResolver};
+\node[main] (zib) at (0,-4.7) {\textbf{Zib's behavior}\\FSM, navigation and\\handling choices};
+\node[main] (stall) at (0,-7.05) {\textbf{Order evaluation}\\StallController};
+\node[store] (kb) at (-5.45,0) {\textbf{Vocabulary memory}\\Examples and\\matching rules};
+\node[store] (world) at (-5.45,-2.35) {\textbf{Market scene}\\Available stock and\\object properties};
+\node[store] (order) at (-5.45,-7.05) {\textbf{Customer orders}\\Recipient and\\acceptance criteria};
+\node[store] (save) at (-5.45,-9.4) {\textbf{Local JSON profile}\\Vocabulary, progress\\and shift history};
+\node[box] (stats) at (0,-9.4) {\textbf{Performance records}\\SessionMetrics and\\shift summaries};
+\node[box] (ui) at (5.45,-9.4) {\textbf{Player feedback}\\Performance display\\and shift diary};
+\node[model,minimum height=6.12cm] (svc) at (5.45,-2.35)
+{\textbf{OllamaService}\\Unity HTTP client\\[12pt]Order interpretation\\Feature teaching\\[12pt]Handling proposals\\Contextual dialogue\\[12pt]Shift reflections};
+\node[model] (model) at (5.45,-7.05) {\textbf{Local Ollama server}\\Qwen3 4B};
+\draw[flow] (input)--node[tag]{confirmed order}(choice);
+\draw[flow] (choice)--node[tag]{selected item}(zib);
+\draw[flow] (zib)--node[tag]{handoff}(stall);
+\draw[flow] (stall)--node[tag]{outcome}(stats);
+\draw[data] (input)--(kb);
+\draw[data] (kb.south east) -- (choice.north west);
+\draw[data] (world)--(choice);
+\draw[data] (order)--(stall);
+\draw[data] (stats)--(save);
+\draw[flow] (stats)--(ui);
+\draw[opt] (input.east)--(input.east -| svc.west);
+\draw[opt] (zib.east)--(zib.east -| svc.west);
+\draw[opt] (svc)--node[tag,text=plum]{HTTP / JSON}(model);
+\draw[data,{Stealth[length=2mm]}-{Stealth[length=2mm]}] (kb.west) -- ++(-.5,0) |- (save.west);
+\node[rotate=90,tag,text=sea] at (-7.95,-4.7) {load and save vocabulary};
+\draw[flow] (stall.west |- stall.north) -- ++(-.65,0) |- (zib.south west);
+\node[tag,left] at (-2.85,-5.875) {reaction};
+\draw[opt] (ui.east) -- ++(.52,0) |- (svc.east);
+\draw[flow] (-6,-10.65)--++(.82,0) node[right,font=\small]{Gameplay};
+\draw[data] (-2.45,-10.65)--++(.82,0) node[right,font=\small]{Game data};
+\draw[opt] (1.45,-10.65)--++(.82,0) node[right,font=\small]{Optional model exchange};
+\end{tikzpicture}
+\end{document}

@@ -7,6 +7,24 @@ namespace GroundingGame.EditorTests
     public class KnowledgeBaseTests
     {
         [Test]
+        public void OldSizeRulesAreRetiredWithoutLosingObjectNames()
+        {
+            var knowledge = new KnowledgeBase(1);
+            var item = new ObjectDescriptor { size = SizeTag.Small };
+            Assert.IsEmpty(ConceptMatcher.SharedAxes(item, new ObjectDescriptor { size = SizeTag.Small }));
+            foreach (string word in new[] { "small", "mip" })
+            {
+                knowledge.Teach(word, "sample", item);
+                knowledge.StageBelief(word, GeneralizationAxis.Size, true);
+            }
+
+            var restored = new KnowledgeBase(2);
+            restored.Import(knowledge.Export());
+            Assert.IsFalse(restored.Knows("small"));
+            Assert.AreEqual(GeneralizationAxis.Exact, restored.Find("mip").hypothesis.axis);
+        }
+
+        [Test]
         public void AConfirmedColorLessonRepairsAnOldNameAndSurvivesReload()
         {
             var knowledge = new KnowledgeBase(1);

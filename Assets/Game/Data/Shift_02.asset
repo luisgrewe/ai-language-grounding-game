@@ -13,13 +13,14 @@ MonoBehaviour:
   m_Name: Shift_02
   m_EditorClassIdentifier: Assembly-CSharp::GroundingGame.Stall.ShiftDefinition
   shiftNumber: 2
-  title: The Customer Can Point
-  briefing: The alien knows nouns now. Teach it a feature: red, blue, small, or large. Point at an example, then send it. If it treats a feature like a name, correct the guess.
+  title: Five Colors
+  briefing: Five customers, five colors. Point at a matching item and press E to teach its color. Press T to send Zib. Any item of that color counts.
   orderPool:
   - {fileID: 11400000, guid: 9b7c2d4e6f8a4011b3c5d7e9f2a4b6c8, type: 2}
   - {fileID: 11400000, guid: 2c8e4a6b0d1f4375a9c2e6b8d0f1a3c5, type: 2}
-  - {fileID: 11400000, guid: 4d6f8a0c2e1b4937a5c9d0e2f4b6a8c1, type: 2}
-  - {fileID: 11400000, guid: 6e0a2c4f8b1d4579c3e5a7f0b2d4c6e8, type: 2}
+  - {fileID: 11400000, guid: 3d3be528c70640d1b72724b23d47806e, type: 2}
+  - {fileID: 11400000, guid: 517de57c99d346c78796606f466b3a10, type: 2}
+  - {fileID: 11400000, guid: b4fa6cbae21e4e468d10f247f7f94556, type: 2}
   customerCount: 5
   maxSimultaneousCustomers: 1
   firstSpawnDelay: 5
